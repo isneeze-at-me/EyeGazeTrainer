@@ -368,6 +368,7 @@ namespace EyeGazeApiViability
             lastPracticeTick = DateTimeOffset.UtcNow;
             practiceTimer.Start();
             RootLayout.SizeChanged += OnGazeLayoutSizeChanged;
+            TargetProgressBar.SizeChanged += (sender, args) => UpdateTargetProgress();
             Window.Current.Activated += OnTrainerWindowActivated;
             Loaded += OnPageLoaded;
         }
@@ -1221,7 +1222,7 @@ namespace EyeGazeApiViability
                 CancelBonusTransition();
             }
             if (screen != AppScreen.Bonus) CancelBonusQuestionTimer();
-            if (screen != AppScreen.Lesson) TargetCountdown.Visibility = Visibility.Collapsed;
+            if (screen != AppScreen.Lesson) TargetProgressBar.Visibility = Visibility.Collapsed;
             lessonIntroActive = screen == AppScreen.Lesson && lessonIntroActive;
             bonusIntroActive = screen == AppScreen.Bonus && bonusIntroActive;
             if (screen != AppScreen.Lesson) LessonIntroOverlay.Visibility = Visibility.Collapsed;
@@ -2034,7 +2035,7 @@ namespace EyeGazeApiViability
         private void BeginLessonIntro()
         {
             LessonIntroOverlay.Visibility = Visibility.Visible;
-            TargetCountdown.Visibility = Visibility.Collapsed;
+            TargetProgressBar.Visibility = Visibility.Collapsed;
             SetLessonBackPosition(false);
             LessonBackButton.Visibility = Visibility.Visible;
             TargetRing.Visibility = Visibility.Collapsed;
@@ -2446,7 +2447,7 @@ namespace EyeGazeApiViability
             }
 
             targetIndex++;
-            UpdateTargetCountdown();
+            UpdateTargetProgress();
             if (targetIndex >= TargetsPerLevel)
             {
                 completed = true;
@@ -2516,7 +2517,7 @@ namespace EyeGazeApiViability
             HideTargetDwellVisual();
             buttonDwellWheel.Hide();
             CompletionOverlay.Visibility = Visibility.Visible;
-            TargetCountdown.Visibility = Visibility.Collapsed;
+            TargetProgressBar.Visibility = Visibility.Collapsed;
             LessonBackButton.Visibility = Visibility.Collapsed;
             _ = NarrateLessonAsync("Great job! On to the bonus round!", AppScreen.Lesson,
                 () => OnBonusTransitionTick(null, null), 3000);
@@ -2843,10 +2844,8 @@ namespace EyeGazeApiViability
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
             SetLessonBackPosition(false);
-            TargetCountdown.HorizontalAlignment = HorizontalAlignment.Left;
-            TargetCountdown.Margin = new Thickness(20, 0, 0, 16);
-            TargetCountdown.Visibility = Visibility.Collapsed;
-            UpdateTargetCountdown();
+            TargetProgressBar.Visibility = Visibility.Collapsed;
+            UpdateTargetProgress();
             targetMeasurement.CancelHold();
             TargetRing.StrokeThickness = 8;
             HideTargetDwellVisual();
@@ -3008,29 +3007,14 @@ namespace EyeGazeApiViability
             targetDelayTimer = null;
         }
 
-        // Remaining-target count decreases only after a successful selection.
-        // The visual stays visible through the 500 ms inter-target pause.
-        private void UpdateTargetCountdown()
+        // Fill represents completed targets, not the current target dwell.
+        // Remains visible during the blank interval and recalculates on resize.
+        private void UpdateTargetProgress()
         {
-            int remaining = Math.Max(0, TargetsPerLevel - Math.Max(0, targetIndex));
-            TargetCountdownText.Text = remaining + " remaining";
+            double fraction = Math.Max(0, Math.Min(1, targetIndex / (double)TargetsPerLevel));
+            TargetProgressFill.Width = Math.Max(0, TargetProgressBar.ActualWidth * fraction);
         }
 
-        // Keep the noninteractive countdown away from the target and radial
-        // wheel, using the opposite bottom corner whenever necessary.
-        private void PositionTargetCountdown(Point center)
-        {
-            const double marginX = 20, marginY = 16;
-            double clearance = Math.Max(TargetDiameter * .5, 46) + 8;
-            double width = TargetCountdown.Width, height = TargetCountdown.Height;
-            bool right = center.X - clearance < marginX + width &&
-                center.X + clearance > marginX &&
-                center.Y + clearance > TrainingCanvas.ActualHeight - marginY - height;
-            TargetCountdown.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            TargetCountdown.Margin = right ? new Thickness(0, 0, marginX, marginY) : new Thickness(marginX, 0, 0, marginY);
-            UpdateTargetCountdown();
-            TargetCountdown.Visibility = Visibility.Visible;
-        }
 
         // Apply the current target position to its visual controls.
         private void RepositionTarget()
@@ -3046,7 +3030,8 @@ namespace EyeGazeApiViability
             }
 
             Point center = TargetCenter();
-            PositionTargetCountdown(center);
+            TargetProgressBar.Visibility = Visibility.Visible;
+            UpdateTargetProgress();
             TargetRing.Width = TargetRing.Height = TargetDiameter;
             Canvas.SetLeft(TargetRing, center.X - TargetDiameter / 2);
             Canvas.SetTop(TargetRing, center.Y - TargetDiameter / 2);

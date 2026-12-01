@@ -709,15 +709,13 @@
                  Fill="#FFFFFF" Stroke="#0D253B" StrokeThickness="2"
                  Visibility="Collapsed" IsHitTestVisible="False"/>
       </Canvas>
-      <!-- Remaining targets: visual only, never a gaze or mouse action. -->
-      <Border x:Name="TargetCountdown" Width="90" Height="34"
-              HorizontalAlignment="Left" VerticalAlignment="Bottom"
-              Margin="20,0,0,16"
-              Visibility="Collapsed" IsHitTestVisible="False">
-        <TextBlock x:Name="TargetCountdownText" Text="35 remaining"
-                   Foreground="White" FontSize="12" FontWeight="SemiBold"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-      </Border>
+      <!-- Noninteractive session progress, flush with the bottom of the screen. -->
+      <Grid x:Name="TargetProgressBar" Height="6" Background="#263747"
+            HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+            Visibility="Collapsed" IsHitTestVisible="False">
+        <Rectangle x:Name="TargetProgressFill" Fill="#69E6FF" Width="0"
+                   HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
+      </Grid>
       <!-- Intro uses the same bright, playful style as Level 1 completion. -->
       <Grid x:Name="LessonIntroOverlay" Background="Black"
             Visibility="Collapsed" IsHitTestVisible="False">
