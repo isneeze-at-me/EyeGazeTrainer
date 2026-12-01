@@ -75,6 +75,8 @@
     <Compile Include="DwellRecommendation.cs" />
     <Compile Include="TherapistTextReport.cs" />
     <Compile Include="LevelZeroTutorial.cs" />
+    <Compile Include="LevelTwoTutorial.cs" />
+    <Compile Include="LevelTwoDiagnostics.cs" />
     <Compile Include="LevelZeroDiagnostics.cs" />
     <Compile Include="SpatialAccuracyMap.cs" />
     <Compile Include="SpatialJitterMap.cs" />

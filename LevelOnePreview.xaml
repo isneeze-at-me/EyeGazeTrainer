@@ -641,7 +641,7 @@
                 Click="OnLevelOne" MinHeight="90" FontSize="29" FontWeight="Bold"
                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                 HorizontalContentAlignment="Center"/>
-        <Button Style="{StaticResource PendingLevelButton}" x:Name="LevelTwoButton"
+        <Button Style="{StaticResource PrimaryGazeButton}" x:Name="LevelTwoButton"
                 Grid.Row="1" Grid.Column="0" Content="LEVEL 2"
                 Click="OnPlaceholderLevel" MinHeight="90" FontSize="29" FontWeight="Bold"
                 HorizontalAlignment="Stretch" VerticalAlignment="Stretch"

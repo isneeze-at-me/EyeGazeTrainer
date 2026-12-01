@@ -39,7 +39,7 @@ namespace EyeGazeApiViability
             string[] levelZeroValues,
             string[] levelZeroExtraValues,
             string[] levelZeroHistory,
-            LevelOneTargetDiagnostics levelOneTargets)
+            LevelOneTargetDiagnostics levelOneTargets, LevelTwoDiagnostics dwell = null)
         {
             var b = new StringBuilder(12000);
             b.AppendLine(new string('=', Width));
@@ -146,12 +146,14 @@ namespace EyeGazeApiViability
                         string[] parts = definition.Split(new[] { '|' }, 2);
                         int metric = Array.IndexOf(skillCategories[category], definition);
                         string observed = category == 0 && levelOneTargets != null
-                            ? levelOneTargets.Latest(metric) : "NA";
+                            ? levelOneTargets.Latest(metric) : category == 1 && dwell != null ? dwell.Latest(metric) : "NA";
                         b.AppendLine("    - " + parts[0] + ": " +
                             (string.IsNullOrEmpty(observed) || observed == "NA"
                                 ? "NA (not recorded)" : observed));
                         if (parts.Length > 1)
                             Wrap(b, "      ", parts[1], Width - 8);
+                        if (category == 1 && dwell != null && observed != "NA")
+                            Wrap(b, "      ", dwell.Summary(metric), Width - 8);
                         if (category == 0 && levelOneTargets != null && observed != "NA")
                             Wrap(b, "      ", levelOneTargets.Summary(metric), Width - 8);
                         if (category == 0 && metric == 4 && levelOneTargets != null)
