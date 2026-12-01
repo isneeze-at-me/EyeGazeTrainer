@@ -143,6 +143,7 @@ namespace EyeGazeApiViability
         }
         private void ShowLevelTwoInstructions(string title, string words)
         {
+            HideSessionProgress();
             SetLevelTwoBackPosition(false);
             levelTwoHeading.Text = title;
             levelTwoWords.Text = words;
@@ -227,10 +228,17 @@ namespace EyeGazeApiViability
             requireLookAwayAfterNavigation = live;
             lastActivatedGazePosition = mostRecentRawGazePosition;
         }
+        private void UpdateLevelTwoProgress()
+        {
+            if (dwellStage == 0) ShowSessionProgress(dwellTrial, LevelTwoGridCount);
+            else if (dwellStage == 2) ShowSessionProgress(dwellTrial * 3 + dwellRepeats, 15);
+            else ShowSessionProgress(dwellTrial, 10);
+        }
         private void PresentDwellTarget()
         {
             ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellRetry = false;
             dwellNeedsAway = true; dwellReady = true; mouseInside = false;
+            UpdateLevelTwoProgress();
             double w = levelTwoField.ActualWidth, h = levelTwoField.ActualHeight;
             if (dwellStage == 0) dwellCell = dwellCells[dwellTrial];
             else if (dwellStage != 3)
@@ -268,7 +276,7 @@ namespace EyeGazeApiViability
                 levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
                 levelTwoStatus.Margin = new Thickness(180,20,20,0);
             }
-            levelTwoStatus.Text = dwellStage == 3 ? "Shot " + (dwellTrial+1) + " of 10   ·   Score " + shuffleScore : "";
+            levelTwoStatus.Text = dwellStage == 3 ? "Score " + shuffleScore : "";
             if (dwellStage == 3) DrawDwellRing(0);
         }
         private void DrawDwellRing(double progress)
@@ -342,6 +350,7 @@ namespace EyeGazeApiViability
                     }
                     if (dwellStage == 2 && ++dwellRepeats < 3)
                     {
+                        UpdateLevelTwoProgress();
                         ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellRetry = false; dwellNeedsAway = true;
                     }
                     else AdvanceDwellTrial();
@@ -376,6 +385,7 @@ namespace EyeGazeApiViability
         {
             dwellReady = false; ResetLevelTwoHold(); dwellRepeats = 0;
             dwellTrial++;
+            UpdateLevelTwoProgress();
             if (dwellTrial < (dwellStage == 0 ? LevelTwoGridCount : dwellStage == 2 ? 5 : 10))
             {
                 if (dwellStage == 0)
@@ -470,7 +480,9 @@ namespace EyeGazeApiViability
                 if (shuffleSuccessPending) { shuffleSuccessPending = false; PlayPracticeSuccess(); }
                 if ((now-puckStart).TotalMilliseconds < 2200) return;
                 puckStart = default(DateTimeOffset);
-                if (++dwellTrial < 10) { PresentDwellTarget(); return; }
+                dwellTrial++;
+                UpdateLevelTwoProgress();
+                if (dwellTrial < 10) { PresentDwellTarget(); return; }
                 levelTwoStats.SaveBest(shuffleScore);
                 shuffleTable.Visibility = Visibility.Collapsed;
                 ShowLevelTwoInstructions("ROUND COMPLETE", "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best);

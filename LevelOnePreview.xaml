@@ -709,13 +709,6 @@
                  Fill="#FFFFFF" Stroke="#0D253B" StrokeThickness="2"
                  Visibility="Collapsed" IsHitTestVisible="False"/>
       </Canvas>
-      <!-- Noninteractive session progress, flush with the bottom of the screen. -->
-      <Grid x:Name="TargetProgressBar" Height="6" Background="#263747"
-            HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
-            Visibility="Collapsed" IsHitTestVisible="False">
-        <Rectangle x:Name="TargetProgressFill" Fill="#69E6FF" Width="0"
-                   HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
-      </Grid>
       <!-- Intro uses the same bright, playful style as Level 1 completion. -->
       <Grid x:Name="LessonIntroOverlay" Background="Black"
             Visibility="Collapsed" IsHitTestVisible="False">
@@ -969,6 +962,13 @@
       </Border>
     </Grid>
 
+      <!-- Noninteractive session progress, flush with the bottom of the screen. -->
+      <Grid x:Name="SessionProgressBar" Height="6" Canvas.ZIndex="25" Background="#263747"
+            HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+            Visibility="Collapsed" IsHitTestVisible="False">
+        <Rectangle x:Name="SessionProgressFill" Fill="#69E6FF" Width="0"
+                   HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
+      </Grid>
     <Canvas x:Name="CursorOverlay" IsHitTestVisible="False"
             HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
             Canvas.ZIndex="30">

@@ -368,7 +368,7 @@ namespace EyeGazeApiViability
             lastPracticeTick = DateTimeOffset.UtcNow;
             practiceTimer.Start();
             RootLayout.SizeChanged += OnGazeLayoutSizeChanged;
-            TargetProgressBar.SizeChanged += (sender, args) => UpdateTargetProgress();
+            SessionProgressBar.SizeChanged += (sender, args) => RenderSessionProgress();
             Window.Current.Activated += OnTrainerWindowActivated;
             Loaded += OnPageLoaded;
         }
@@ -1222,7 +1222,7 @@ namespace EyeGazeApiViability
                 CancelBonusTransition();
             }
             if (screen != AppScreen.Bonus) CancelBonusQuestionTimer();
-            if (screen != AppScreen.Lesson) TargetProgressBar.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
             lessonIntroActive = screen == AppScreen.Lesson && lessonIntroActive;
             bonusIntroActive = screen == AppScreen.Bonus && bonusIntroActive;
             if (screen != AppScreen.Lesson) LessonIntroOverlay.Visibility = Visibility.Collapsed;
@@ -2035,7 +2035,7 @@ namespace EyeGazeApiViability
         private void BeginLessonIntro()
         {
             LessonIntroOverlay.Visibility = Visibility.Visible;
-            TargetProgressBar.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
             SetLessonBackPosition(false);
             LessonBackButton.Visibility = Visibility.Visible;
             TargetRing.Visibility = Visibility.Collapsed;
@@ -2065,6 +2065,7 @@ namespace EyeGazeApiViability
         private void BeginTriviaIntro()
         {
             bonusIntroActive = true;
+            HideSessionProgress();
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
             BonusFinalPanel.Visibility = Visibility.Collapsed;
             BonusIntroOverlay.Visibility = Visibility.Visible;
@@ -2517,7 +2518,7 @@ namespace EyeGazeApiViability
             HideTargetDwellVisual();
             buttonDwellWheel.Hide();
             CompletionOverlay.Visibility = Visibility.Visible;
-            TargetProgressBar.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
             LessonBackButton.Visibility = Visibility.Collapsed;
             _ = NarrateLessonAsync("Great job! On to the bonus round!", AppScreen.Lesson,
                 () => OnBonusTransitionTick(null, null), 3000);
@@ -2607,7 +2608,8 @@ namespace EyeGazeApiViability
                 return;
             }
             triviaAwaitingAnswer = false;
-            BonusProgressText.Text = "QUESTION " + (triviaAnswered + 1) + " OF 10";
+            ShowSessionProgress(triviaAnswered, 10);
+            BonusProgressText.Text = "";
             BonusFactText.Text = currentTriviaQuestion.Statement;
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
             BonusFinalPanel.Visibility = Visibility.Collapsed;
@@ -2658,6 +2660,7 @@ namespace EyeGazeApiViability
             bool right = selectedTrue == currentTriviaQuestion.IsTrue;
             if (right) { triviaCorrect++; _ = PlayTriviaSuccessAsync(); }
             triviaAnswered++;
+            ShowSessionProgress(triviaAnswered, 10);
 
             // Accuracy measures successful gaze-button selection, not factual
             // knowledge. Incorrect trivia answers do NOT lower or raise it.
@@ -2844,8 +2847,7 @@ namespace EyeGazeApiViability
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
             SetLessonBackPosition(false);
-            TargetProgressBar.Visibility = Visibility.Collapsed;
-            UpdateTargetProgress();
+            HideSessionProgress();
             targetMeasurement.CancelHold();
             TargetRing.StrokeThickness = 8;
             HideTargetDwellVisual();
@@ -3009,10 +3011,30 @@ namespace EyeGazeApiViability
 
         // Fill represents completed targets, not the current target dwell.
         // Remains visible during the blank interval and recalculates on resize.
+        private double sessionProgressFraction;
+        // Shared visual-only progress API for every current and future practice/game.
+        private void ShowSessionProgress(double completed, double total)
+        {
+            sessionProgressFraction = total > 0 ? Math.Max(0, Math.Min(1, completed / total)) : 0;
+            SessionProgressBar.Visibility = Visibility.Visible;
+            RenderSessionProgress();
+        }
+        private void RenderSessionProgress()
+        {
+            double width = Math.Max(0, SessionProgressBar.ActualWidth * sessionProgressFraction);
+            if (Math.Abs(SessionProgressFill.Width - width) >= .01)
+                SessionProgressFill.Width = width;
+        }
+        private void HideSessionProgress()
+        {
+            SessionProgressBar.Visibility = Visibility.Collapsed;
+            sessionProgressFraction = 0;
+            RenderSessionProgress();
+        }
         private void UpdateTargetProgress()
         {
-            double fraction = Math.Max(0, Math.Min(1, targetIndex / (double)TargetsPerLevel));
-            TargetProgressFill.Width = Math.Max(0, TargetProgressBar.ActualWidth * fraction);
+            if (currentScreen == AppScreen.Lesson && !lessonIntroActive)
+                ShowSessionProgress(targetIndex, TargetsPerLevel);
         }
 
 
@@ -3030,7 +3052,6 @@ namespace EyeGazeApiViability
             }
 
             Point center = TargetCenter();
-            TargetProgressBar.Visibility = Visibility.Visible;
             UpdateTargetProgress();
             TargetRing.Width = TargetRing.Height = TargetDiameter;
             Canvas.SetLeft(TargetRing, center.X - TargetDiameter / 2);
