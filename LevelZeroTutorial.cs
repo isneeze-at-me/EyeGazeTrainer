@@ -1518,6 +1518,7 @@ namespace EyeGazeApiViability
                 levelZeroFinishAfterSpeech || stopping || exitRequested) return;
 
             ShowSessionProgress(1, 1);
+            PlayPracticeCompletion();
             // Selecting Home completes the introduction. Show and speak the
             // congratulations before automatically opening the Level Menu.
             // There is no additional button or caregiver action.

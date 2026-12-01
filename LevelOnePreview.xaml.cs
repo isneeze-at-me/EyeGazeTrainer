@@ -284,6 +284,16 @@ namespace EyeGazeApiViability
         private readonly ButtonSelectionSound successSound = new ButtonSelectionSound("PracticeSuccess.mp3");
         private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
         private readonly ButtonSelectionSound practiceStartSound = new ButtonSelectionSound("PracticeStart.mp3");
+        private readonly ButtonSelectionSound completionSound = new ButtonSelectionSound("PracticeComplete.mp3");
+        // Future lessons and games call once at their actual completion, not on Back or an abandoned round.
+        private void PlayPracticeCompletion()
+        {
+            if (stopping || exitRequested) return;
+            practiceStartSound.Stop();
+            successSound.Stop();
+            mistakeSound.Stop();
+            completionSound.Play();
+        }
         // Future exercises call once after their instructions, not once per trial.
         private void PlayPracticeStart() { if (!stopping && !exitRequested) practiceStartSound.Play(); }
         // Future practices call this once for an explicitly confirmed mistake or miss.
@@ -322,7 +332,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -390,6 +400,7 @@ namespace EyeGazeApiViability
             successSound.Prepare();
             mistakeSound.Prepare();
             practiceStartSound.Prepare();
+            completionSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -1215,6 +1226,7 @@ namespace EyeGazeApiViability
         private void ShowScreen(AppScreen screen)
         {
             practiceStartSound.Stop();
+            completionSound.Stop();
             RegisterButtonSounds(RootLayout);
             virtualButtonHold = virtualTargetHold = null;
             virtualGaze.Flush();
@@ -2526,6 +2538,7 @@ namespace EyeGazeApiViability
         private void BeginBonusTransition()
         {
             CancelBonusTransition();
+            PlayPracticeCompletion();
             TargetRing.Visibility = Visibility.Collapsed;
             TargetBullseye.Visibility = Visibility.Collapsed;
             HideTargetDwellVisual();
@@ -2740,6 +2753,7 @@ namespace EyeGazeApiViability
         {
             if (currentScreen != AppScreen.Bonus || triviaFinishing) return;
             triviaFinishing = true;
+            if (triviaAnswered >= 10) PlayPracticeCompletion();
             triviaAwaitingAnswer = false;
             currentTriviaQuestion = null;
             BonusChoicesPanel.Visibility = Visibility.Collapsed;

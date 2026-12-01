@@ -402,6 +402,8 @@ namespace EyeGazeApiViability
                 return;
             }
             if (dwellStage == 0 && dwellMeasured) dwellTargetSkills.CompleteRound();
+            // Every completed practice session gets one completion cue, irrespective of accuracy.
+            PlayPracticeCompletion();
             if (dwellStage == 2)
             {
                 if (dwellMeasured) { levelTwoStats.Complete(); trainingProgress.MarkCompleted(2); trainingReport.RecordCompletedRun(); }
@@ -489,6 +491,7 @@ namespace EyeGazeApiViability
                 UpdateLevelTwoProgress();
                 if (dwellTrial < 10) { PresentDwellTarget(); return; }
                 levelTwoStats.SaveBest(shuffleScore);
+                PlayPracticeCompletion();
                 shuffleTable.Visibility = Visibility.Collapsed;
                 ShowLevelTwoInstructions("ROUND COMPLETE", "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best);
                 targetDwellWheel.SetReleaseMarker(null);
