@@ -315,6 +315,7 @@ namespace EyeGazeApiViability
                     ResetMovementStep();
                     movementWaitingForInstructions = false;
                     movementInstructionSpeech = null;
+                    PlayPracticeStart();
                 }
                 if (levelZeroStageWaitingForInstructions &&
                     words == levelZeroStageInstructionSpeech)
@@ -465,6 +466,7 @@ namespace EyeGazeApiViability
                         ResetMovementStep();
                         movementWaitingForInstructions = false;
                         movementInstructionSpeech = null;
+                        PlayPracticeStart();
                         HideLevelZeroInstructionText();
                         UpdateLevelZeroMovementGuide();
                     }
@@ -1204,6 +1206,7 @@ namespace EyeGazeApiViability
         // Initialize the pursuit activity relative to the current cursor.
         private void BeginLevelZeroPursuitMotion()
         {
+            PlayPracticeStart();
             if (levelZeroStage != LevelZeroStage.Pursue) return;
             double w = LevelZeroCanvas.ActualWidth;
             double h = LevelZeroCanvas.ActualHeight;
@@ -1481,6 +1484,7 @@ namespace EyeGazeApiViability
             requireLookAwayAfterNavigation = live && best < NavigationRearmDistance * NavigationRearmDistance;
             lastActivatedGazePosition = gaze;
             LevelZeroContinueButton.Visibility = Visibility.Visible;
+            PlayPracticeStart();
         }
 
         // Restart the introduction through the replay action.

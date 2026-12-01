@@ -283,6 +283,9 @@ namespace EyeGazeApiViability
         private readonly ButtonSelectionSound selectionSound = new ButtonSelectionSound();
         private readonly ButtonSelectionSound successSound = new ButtonSelectionSound("PracticeSuccess.mp3");
         private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
+        private readonly ButtonSelectionSound practiceStartSound = new ButtonSelectionSound("PracticeStart.mp3");
+        // Future exercises call once after their instructions, not once per trial.
+        private void PlayPracticeStart() { if (!stopping && !exitRequested) practiceStartSound.Play(); }
         // Future practices call this once for an explicitly confirmed mistake or miss.
         private void PlayPracticeMistake() { mistakeSound.Play(); }
         // All present and future practices call this at confirmed success, never on a timer-only skip.
@@ -319,7 +322,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -386,6 +389,7 @@ namespace EyeGazeApiViability
             selectionSound.Prepare();
             successSound.Prepare();
             mistakeSound.Prepare();
+            practiceStartSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -1210,6 +1214,7 @@ namespace EyeGazeApiViability
         // Switch the visible training screen and reset navigation and dwell state.
         private void ShowScreen(AppScreen screen)
         {
+            practiceStartSound.Stop();
             RegisterButtonSounds(RootLayout);
             virtualButtonHold = virtualTargetHold = null;
             virtualGaze.Flush();
@@ -2063,6 +2068,7 @@ namespace EyeGazeApiViability
                     lessonIntroActive = false;
                     LessonIntroOverlay.Visibility = Visibility.Collapsed;
                     LessonBackButton.Visibility = Visibility.Visible;
+                    PlayPracticeStart();
                     PresentNextTarget();
                 }, 16000);
             }, 20000);
@@ -2580,6 +2586,10 @@ namespace EyeGazeApiViability
                 await triviaBank.LoadAsync();
                 if (currentScreen != AppScreen.Bonus || stopping || exitRequested) return;
                 triviaBank.BeginRound();
+                PlayPracticeStart();
+                int startVersion = lessonNarrationVersion;
+                await Task.Delay(4550);
+                if (currentScreen != AppScreen.Bonus || stopping || exitRequested || startVersion != lessonNarrationVersion) return;
                 NextBonusQuestion();
             }
             catch (Exception ex)

@@ -38,6 +38,11 @@ namespace EyeGazeApiViability
             }
             catch { /* Audio must never prevent selection or safe exit. */ }
         }
+        public void Stop()
+        {
+            try { if (player != null) { player.Pause(); player.PlaybackSession.Position = TimeSpan.Zero; } }
+            catch { }
+        }
         public void Dispose()
         {
             try { if (player != null) { player.Pause(); player.Source = null; player.Dispose(); } }

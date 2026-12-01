@@ -68,6 +68,7 @@
     <Content Include="Assets\ButtonSelect.mp3" />
     <Content Include="Assets\PracticeSuccess.mp3" />
     <Content Include="Assets\PracticeMiss.mp3" />
+    <Content Include="Assets\PracticeStart.mp3" />
     <Compile Include="MasterCursorSmoothingFilter.cs" />
     <Compile Include="AdaptiveGazeProfile.cs" />
     <Compile Include="AdaptiveHitTesting.cs" />

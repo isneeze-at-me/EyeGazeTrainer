@@ -171,6 +171,7 @@ namespace EyeGazeApiViability
             _ = NarrateLessonAsync(prompts[dwellStage], AppScreen.LevelTwo, () =>
             {
                 levelTwoInstructionsView.Visibility = Visibility.Collapsed;
+                PlayPracticeStart();
                 if (dwellStage == 3)
                 {
                     shuffleTable.Visibility = Visibility.Visible;
