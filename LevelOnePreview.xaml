@@ -363,12 +363,14 @@
 
         <Border Grid.Column="1" Background="#182B43" BorderBrush="#566D8A"
                 BorderThickness="2" CornerRadius="12" Padding="24">
-          <StackPanel Spacing="18" VerticalAlignment="Center">
+          <StackPanel Spacing="10" VerticalAlignment="Center">
             <TextBlock Text="YOUR PROGRESS" Foreground="White" FontSize="26"
                        FontWeight="Bold" TextAlignment="Center"/>
             <TextBlock Text="SUGGESTED DWELL TIME" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center"/>
              <TextBlock x:Name="RecommendedDwellText" Text="1500 ms" Foreground="White" FontSize="32" FontWeight="Bold" TextAlignment="Center"/>
              <TextBlock x:Name="RecommendedDwellEvidenceText" Text="Starting estimate; awaiting practice" Foreground="#D4E6F8" FontSize="16" TextWrapping="Wrap" TextAlignment="Center"/>
+             <TextBlock Text="SUGGESTED MINIMUM BUTTON SIZE" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center"/>
+             <TextBlock x:Name="RecommendedSizeText" Text="NA" Foreground="White" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
              <TextBlock Text="Provisional recommendation; does not change active dwell timers." Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
              <TextBlock Text="▲ Improving    ▼ Declining    — Stable / awaiting history"
                        Foreground="#D4E6F8" FontSize="19" TextWrapping="Wrap"

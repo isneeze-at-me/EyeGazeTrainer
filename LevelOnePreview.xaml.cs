@@ -94,6 +94,16 @@ namespace EyeGazeApiViability
             lastEncouragement[key] = index;
             return options[index];
         }
+        private readonly VirtualGazeRecommendations virtualGaze = new VirtualGazeRecommendations();
+        private VirtualGazeRecommendations.Hold virtualButtonHold, virtualTargetHold;
+        private bool VirtualEligible { get { return live && !mouseOnlyFallback && (Application.Current as App)?.IsolationMode == null && displayScale != null; } }
+        private void ObserveVirtual(ref VirtualGazeRecommendations.Hold hold, object key, VirtualGazeRecommendations.Kind kind,
+            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside)
+        {
+            if (!VirtualEligible) { hold=null; return; }
+            virtualGaze.Observe(ref hold,key,kind,center,size,circle,displayScale.ViewUnitsPerMillimeter,
+                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside);
+        }
         private readonly TrainingProgress trainingProgress = new TrainingProgress();
         private readonly TrainingReport trainingReport = new TrainingReport();
         private readonly DwellRecommendation dwellRecommendation = new DwellRecommendation();
@@ -903,6 +913,7 @@ namespace EyeGazeApiViability
                         Clamp(p.Y, 0, height));
                     UpdateCursor(cursorFilter.Update(edge, DateTimeOffset.UtcNow));
                 }
+                virtualButtonHold = virtualTargetHold = null;
                 cursorFilter.EndHold();
                 RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
                 HideTargetDwellVisual();
@@ -964,6 +975,7 @@ namespace EyeGazeApiViability
             Button target = FindGazeButton(stabilizedPoint, rawPoint);
             if (target == null)
             {
+                virtualButtonHold = null;
                 ObserveLevelZeroDwellTarget(false);
                 bonusButtonMeasurement.CancelHold();
                 gazeControlTarget = null;
@@ -991,6 +1003,7 @@ namespace EyeGazeApiViability
             }
             if (gazeControlTarget != target)
             {
+                virtualButtonHold = null;
                 ObserveLevelZeroDwellTarget(false);
                 if (target == LevelZeroContinueButton &&
                     currentScreen == AppScreen.LevelZero)
@@ -1004,11 +1017,15 @@ namespace EyeGazeApiViability
             if (target == LevelZeroContinueButton && !gazeControlTriggered)
                 ObserveLevelZeroDwellTarget(true);
             if (gazeControlTriggered) return;
+            var buttonCenter = target.TransformToVisual(this).TransformPoint(new Point(target.ActualWidth/2,target.ActualHeight/2));
+            ObserveVirtual(ref virtualButtonHold,target,VirtualGazeRecommendations.Kind.Button,buttonCenter,
+                Math.Min(target.ActualWidth,target.ActualHeight),false,stabilizedPoint,now,(int)ControlDwell.TotalMilliseconds,true);
             if (IsBonusAnswer(target)) bonusButtonMeasurement.Observe(rawPoint, now, true);
             double progress = (now - gazeControlEnteredAt).TotalMilliseconds /
                               ControlDwell.TotalMilliseconds;
             buttonDwellWheel.Present(target, progress);
             if (progress < 1.0) return;
+            virtualGaze.Finish(ref virtualButtonHold,now,VirtualEligible);
             gazeControlTriggered = true;
             if (target == LevelZeroContinueButton)
                 FinishLevelZeroDiagnosticDwell();
@@ -1145,6 +1162,8 @@ namespace EyeGazeApiViability
         // Switch the visible training screen and reset navigation and dwell state.
         private void ShowScreen(AppScreen screen)
         {
+            virtualButtonHold = virtualTargetHold = null;
+            virtualGaze.Flush();
             gazeButtonBounds.Clear();
             lastDrawnGazeCursor = new Point(double.NaN, double.NaN);
             if (screen != AppScreen.Diagnostics)
@@ -1297,13 +1316,10 @@ namespace EyeGazeApiViability
             ReportLevelsText.Text = finished + " / 6";
             ReportRunsText.Text = trainingReport.CompletedRuns.ToString();
             ReportHoursText.Text = trainingReport.PracticeHours.ToString("0.00") + " h";
-            RecommendedDwellText.Text = dwellRecommendation.Milliseconds + " ms";
-            RecommendedDwellEvidenceText.Text = dwellRecommendation.HasEvidence
-                ? dwellRecommendation.SuccessfulAttempts + " completed / " +
-                  dwellRecommendation.InterruptedAttempts + " interrupted holds"
-                : "Starting estimate; " +
-                  (dwellRecommendation.SuccessfulAttempts + dwellRecommendation.InterruptedAttempts) +
-                  " of 12 initial holds recorded";
+            var suggestion = virtualGaze.Calculate();
+            RecommendedDwellText.Text = suggestion.DwellText;
+            RecommendedSizeText.Text = suggestion.SizeText;
+            RecommendedDwellEvidenceText.Text = suggestion.Evidence + (string.IsNullOrEmpty(suggestion.Trend) ? "" : "\n"+suggestion.Trend);
             // Overall is the existing persistent adaptive accuracy score.
             ReportOverallText.Text = gazeProfile.Acquisitions > 0
                 ? gazeProfile.AccuracyScore.ToString("0") + "%" : "NA";
@@ -1812,7 +1828,7 @@ namespace EyeGazeApiViability
                             LevelZeroMetricValue(2), LevelZeroMetricValue(3),
                             LevelZeroMetricValue(4), LevelZeroMetricValue(5) },
                     Enumerable.Range(0, 6).Select(LevelZeroExtraValue).ToArray(),
-                    LastLevelZeroSessions(100), levelOneDiagnostics, levelTwoStats, dwellTargetSkills);
+                    LastLevelZeroSessions(100), levelOneDiagnostics, levelTwoStats, dwellTargetSkills, virtualGaze);
 
                 string name = "EyeGazeTrainer_TherapistReport_" +
                     now.ToString("yyyyMMdd_HHmmss") + ".txt";
@@ -2296,6 +2312,11 @@ namespace EyeGazeApiViability
             Point center = TargetCenter();
             bool inRing = AdaptiveHitTesting.ContainsCircle(
                 p, center, TargetDiameter, gazeProfile.HitBoxScale);
+            var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
+            var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
+            if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
+                virtualCenter,TargetDiameter,true,virtualPoint,now,TrainingTargetMeasurement.TargetHoldMilliseconds,true);
+            else virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             ObserveJitterAssistance(inRing ? targetMeasurement : null, rawPoint, p, now);
             if (live && !mouseOnlyFallback)
             {
@@ -2336,6 +2357,7 @@ namespace EyeGazeApiViability
                 ? mouseClick : targetMeasurement.Observe(rawPoint, now, true);
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
             if (!acquired) return;
+            virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             TargetRing.StrokeThickness = 8;
             UpdateTargetDwellVisual(false);
             if (live)
@@ -2875,6 +2897,7 @@ namespace EyeGazeApiViability
         // the introduction, blank interval, or previous target's dwell.
         private void PresentNextTarget()
         {
+            virtualTargetHold = null;
             if (stopping || exitRequested || completed || lessonIntroActive ||
                 currentScreen != AppScreen.Lesson || remainingTargetCells.Count == 0 ||
                 TrainingCanvas.ActualWidth < TargetDiameter + 24 ||
@@ -3036,6 +3059,7 @@ namespace EyeGazeApiViability
         {
             if (exitRequested || stopping) return;
             exitRequested = true;
+            virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();
             StopExampleBarAnimation();
             StopLessonNarration();
@@ -3240,6 +3264,7 @@ namespace EyeGazeApiViability
         // Detach view callbacks, restore the local pointer and release remaining page resources.
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();
             StopExampleBarAnimation();
             StopLessonNarration();

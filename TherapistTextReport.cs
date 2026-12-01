@@ -39,7 +39,7 @@ namespace EyeGazeApiViability
             string[] levelZeroValues,
             string[] levelZeroExtraValues,
             string[] levelZeroHistory,
-            LevelOneTargetDiagnostics levelOneTargets, LevelTwoDiagnostics dwell = null, LevelOneTargetDiagnostics dwellTargets = null)
+            LevelOneTargetDiagnostics levelOneTargets, LevelTwoDiagnostics dwell = null, LevelOneTargetDiagnostics dwellTargets = null, VirtualGazeRecommendations virtualGaze = null)
         {
             var b = new StringBuilder(12000);
             b.AppendLine(new string('=', Width));
@@ -99,13 +99,8 @@ namespace EyeGazeApiViability
                 hitboxScale.ToString("0.000", Culture) + "x");
             Field(b, "Level 1 target hold", targetHoldMilliseconds + " ms");
             Field(b, "Menu/button dwell", controlDwellMilliseconds + " ms");
-            Field(b, "Provisional suggested dwell", dwellRecommendation.Milliseconds + " ms");
-            Field(b, "Recommendation evidence",
-                dwellRecommendation.SuccessfulAttempts + " completed / " +
-                dwellRecommendation.InterruptedAttempts + " interrupted target holds");
-            b.AppendLine("  Starting estimate: 1500 ms; reviewed every 12 deliberate holds.");
-            b.AppendLine("  Suggestion does not change target or menu timers.");
-            b.AppendLine("  Fixed-duration tasks do not establish a validated optimum.");
+            if (virtualGaze != null) b.AppendLine(virtualGaze.Report());
+            else Field(b, "Provisional suggested dwell", dwellRecommendation.Milliseconds + " ms");
             b.AppendLine("  Note: These are current settings, not historical session snapshots.");
             b.AppendLine();
 

@@ -116,6 +116,7 @@ namespace EyeGazeApiViability
         }
         private void ResetLevelTwoHold()
         {
+            virtualTargetHold = null;
             dwellStart = dwellOutside = dwellLast = default(DateTimeOffset);
             dwellTargetMeasurement.CancelHold();
             if (targetDwellWheel != null) targetDwellWheel.Hide();
@@ -249,6 +250,13 @@ namespace EyeGazeApiViability
             Point local = TransformToVisual(levelTwoField).TransformPoint(filtered);
             Point origin = levelTwoField.TransformToVisual(this).TransformPoint(dwellCenter);
             bool inside = AdaptiveHitTesting.ContainsCircle(local, dwellCenter, levelTwoTarget.Width, gazeProfile.HitBoxScale);
+            if (VirtualEligible && !dwellNeedsAway)
+            {
+                var kind = dwellStage == 1 ? VirtualGazeRecommendations.Kind.Cancel :
+                    dwellStage == 3 ? VirtualGazeRecommendations.Kind.Release : VirtualGazeRecommendations.Kind.Target;
+                int limit = dwellStage == 0 || dwellStage == 3 ? 2000 : TrainingTargetMeasurement.TargetHoldMilliseconds;
+                ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside);
+            }
             if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
             if (dwellStage != 3) ObserveJitterAssistance(inside ? levelTwoTarget : null, raw, filtered, now);
             ProcessDwellInside(inside, now);
@@ -284,6 +292,7 @@ namespace EyeGazeApiViability
                 double progress = ms / (dwellStage == 0 ? LevelTwoHoldMilliseconds : TrainingTargetMeasurement.TargetHoldMilliseconds);
                 DrawDwellRing(progress);
                 if (progress < 1) return;
+                virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
                 if (dwellStage == 1)
                 {
                     if (dwellMeasured) { levelTwoStats.Add(3,0,1); levelTwoStats.Add(5,1,1); }
@@ -310,6 +319,7 @@ namespace EyeGazeApiViability
             if (dwellOutside == default(DateTimeOffset)) dwellOutside = now;
             if ((now-dwellOutside).TotalMilliseconds < 120) return;
             double held = (dwellOutside-dwellStart).TotalMilliseconds;
+            virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible && held>=150);
             if (dwellStage == 3)
             {
                 double phase = held % 6000;

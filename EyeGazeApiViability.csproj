@@ -73,6 +73,7 @@
     <Compile Include="TrainingProgress.cs" />
     <Compile Include="TrainingReport.cs" />
     <Compile Include="DwellRecommendation.cs" />
+    <Compile Include="VirtualGazeRecommendations.cs" />
     <Compile Include="TherapistTextReport.cs" />
     <Compile Include="LevelZeroTutorial.cs" />
     <Compile Include="LevelTwoTutorial.cs" />
