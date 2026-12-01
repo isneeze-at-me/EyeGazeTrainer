@@ -282,13 +282,19 @@ namespace EyeGazeApiViability
         // Initialize persistent training models, visual controls and lifecycle callbacks.
         private readonly ButtonSelectionSound selectionSound = new ButtonSelectionSound();
         private readonly ButtonSelectionSound successSound = new ButtonSelectionSound("PracticeSuccess.mp3");
+        private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
+        // Future practices call this once for an explicitly confirmed mistake or miss.
+        private void PlayPracticeMistake() { mistakeSound.Play(); }
         // All present and future practices call this at confirmed success, never on a timer-only skip.
         private void PlayPracticeSuccess() { successSound.Play(); }
-        private async Task PlayTriviaSuccessAsync()
+        private async Task PlayTriviaOutcomeAsync(bool correct)
         {
             // Let the short button click finish before rewarding the correct answer.
             await Task.Delay(160);
-            if (currentScreen == AppScreen.Bonus && !stopping && !exitRequested) PlayPracticeSuccess();
+            if (currentScreen == AppScreen.Bonus && !stopping && !exitRequested)
+            {
+                if (correct) PlayPracticeSuccess(); else PlayPracticeMistake();
+            }
         }
         private readonly HashSet<Button> soundButtons = new HashSet<Button>();
 
@@ -313,7 +319,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -379,6 +385,7 @@ namespace EyeGazeApiViability
         {
             selectionSound.Prepare();
             successSound.Prepare();
+            mistakeSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -955,7 +962,7 @@ namespace EyeGazeApiViability
                 }
                 virtualButtonHold = virtualTargetHold = null;
                 cursorFilter.EndHold();
-                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
+                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow, false);
                 HideTargetDwellVisual();
                 buttonDwellWheel.Hide();
                 if (currentScreen == AppScreen.LevelTwo) { if (dwellStage == 0) dwellTrialGap = true; ResetLevelTwoHold(); }
@@ -2658,7 +2665,8 @@ namespace EyeGazeApiViability
                 stopping || exitRequested || currentTriviaQuestion == null) return;
             triviaAwaitingAnswer = false;
             bool right = selectedTrue == currentTriviaQuestion.IsTrue;
-            if (right) { triviaCorrect++; _ = PlayTriviaSuccessAsync(); }
+            if (right) triviaCorrect++;
+            _ = PlayTriviaOutcomeAsync(right);
             triviaAnswered++;
             ShowSessionProgress(triviaAnswered, 10);
 
@@ -2798,7 +2806,7 @@ namespace EyeGazeApiViability
         // regular CancelHold() path, which never adds a penalty.
         // Target practice and scoring ===
         // Record an eligible interrupted deliberate hold without repeated penalties.
-        private void RecordInterruptedTargetDwell(DateTimeOffset now)
+        private void RecordInterruptedTargetDwell(DateTimeOffset now, bool audible = true)
         {
             if (!live || completed || currentScreen != AppScreen.Lesson ||
                 targetIndex < 0 || targetCell < 0 || targetDelayTimer != null || lessonIntroActive)
@@ -2816,6 +2824,7 @@ namespace EyeGazeApiViability
             }
             if (targetMeasurement.CancelIncompleteHold(now))
             {
+                if (audible) PlayPracticeMistake();
                 targetMisses++;
                 gazeProfile.RecordIncompleteTargetDwell(1);
                 dwellRecommendation.RecordInterruptedHold();

@@ -38,7 +38,7 @@ namespace EyeGazeApiViability
         private bool dwellReady, dwellNeedsAway, dwellRetry, mouseInside;
         private DateTimeOffset dwellStart, dwellFirst, dwellLast, dwellOutside, puckStart;
         private double releasePower, puckEnd;
-        private bool shuffleSuccessPending;
+        private bool shuffleSuccessPending, shuffleMistakePending;
         private Point dwellCenter;
         private bool dwellMeasured { get { return live && !mouseOnlyFallback; } }
         private static SolidColorBrush DwellBrush(Color c) { return new SolidColorBrush(c); }
@@ -128,7 +128,7 @@ namespace EyeGazeApiViability
         private void StopLevelTwo()
         {
             if (levelTwoTimer != null) levelTwoTimer.Stop();
-            dwellReady = false; mouseInside = false; shuffleSuccessPending = false; puckStart = dwellNextAt = default(DateTimeOffset);
+            dwellReady = false; mouseInside = false; shuffleSuccessPending = shuffleMistakePending = false; puckStart = dwellNextAt = default(DateTimeOffset);
             dwellTargetMeasurement.CancelHold();
             ResetLevelTwoHold();
             if (targetDwellWheel != null) targetDwellWheel.SetReleaseMarker(null);
@@ -335,6 +335,7 @@ namespace EyeGazeApiViability
                 virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
                 if (dwellStage == 1)
                 {
+                    PlayPracticeMistake();
                     if (dwellMeasured) { levelTwoStats.Add(3,0,1); levelTwoStats.Add(5,1,1); }
                     AdvanceDwellTrial();
                 }
@@ -377,6 +378,7 @@ namespace EyeGazeApiViability
             }
             else
             {
+                if (held >= 150) PlayPracticeMistake();
                 dwellRetry = true;
                 if (dwellMeasured) { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
             }
@@ -462,6 +464,7 @@ namespace EyeGazeApiViability
             int points = abs <= 3 ? 3 : abs <= 7 ? 2 : abs <= 12 ? 1 : 0;
             shuffleScore += points;
             shuffleSuccessPending = points > 0;
+            shuffleMistakePending = points == 0;
             puckEnd = error > 12 ? -35 : points == 3 ? 22 : points == 2 ? 52 : points == 1 ? 82 : 145;
             puckStart = now; dwellReady = false; ResetLevelTwoHold();
             levelTwoTarget.Visibility = Visibility.Collapsed; levelTwoPower.Text = "";
@@ -478,6 +481,7 @@ namespace EyeGazeApiViability
                 Canvas.SetTop(shufflePuck, 250+(puckEnd-250)*(1-Math.Pow(1-t,2)));
                 if (t < 1) return;
                 if (shuffleSuccessPending) { shuffleSuccessPending = false; PlayPracticeSuccess(); }
+                if (shuffleMistakePending) { shuffleMistakePending = false; PlayPracticeMistake(); }
                 if ((now-puckStart).TotalMilliseconds < 2200) return;
                 puckStart = default(DateTimeOffset);
                 dwellTrial++;
