@@ -428,6 +428,8 @@ namespace EyeGazeApiViability
 
         private void ShootShufflePuck(DateTimeOffset now)
         {
+            // SHOOT is an action button, not a training target; sound only at release.
+            selectionSound.Play();
             double error = releasePower-shuffleMarker, abs = Math.Abs(error);
             int points = abs <= 3 ? 3 : abs <= 7 ? 2 : abs <= 12 ? 1 : 0;
             shuffleScore += points;

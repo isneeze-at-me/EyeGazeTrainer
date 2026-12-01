@@ -280,6 +280,33 @@ namespace EyeGazeApiViability
         private static readonly TimeSpan ControlDwell = TimeSpan.FromMilliseconds(1500);
 
         // Initialize persistent training models, visual controls and lifecycle callbacks.
+        private readonly ButtonSelectionSound selectionSound = new ButtonSelectionSound();
+        private readonly HashSet<Button> soundButtons = new HashSet<Button>();
+
+        // Register real buttons (including dynamically built future controls).
+        // Native clicks and the direct-gaze dispatcher are separate activation paths.
+        private void RegisterButtonSounds(DependencyObject root)
+        {
+            if (root == null) return;
+            var button = root as Button;
+            if (button != null)
+            {
+                if (soundButtons.Add(button)) button.Click += OnNativeButtonSound;
+                return; // do not walk control-template children
+            }
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++) RegisterButtonSounds(VisualTreeHelper.GetChild(root,i));
+        }
+        private void OnNativeButtonSound(object sender, RoutedEventArgs e)
+        {
+            selectionSound.Play();
+        }
+        private void ReleaseButtonSounds()
+        {
+            foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
+            soundButtons.Clear(); selectionSound.Dispose();
+        }
+
         public LevelOnePreview()
         {
             InitializeComponent();
@@ -340,6 +367,8 @@ namespace EyeGazeApiViability
         // Select normal watcher-free startup or the explicitly requested isolation mode.
         private void OnPageLoaded(object sender, RoutedEventArgs e)
         {
+            selectionSound.Prepare();
+            RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
             var mode = (Application.Current as App)?.IsolationMode;
@@ -1027,6 +1056,7 @@ namespace EyeGazeApiViability
             if (progress < 1.0) return;
             virtualGaze.Finish(ref virtualButtonHold,now,VirtualEligible);
             gazeControlTriggered = true;
+            selectionSound.Play();
             if (target == LevelZeroContinueButton)
                 FinishLevelZeroDiagnosticDwell();
             lastActivatedGazePosition = rawPoint;
@@ -1162,6 +1192,7 @@ namespace EyeGazeApiViability
         // Switch the visible training screen and reset navigation and dwell state.
         private void ShowScreen(AppScreen screen)
         {
+            RegisterButtonSounds(RootLayout);
             virtualButtonHold = virtualTargetHold = null;
             virtualGaze.Flush();
             gazeButtonBounds.Clear();
@@ -3275,6 +3306,7 @@ namespace EyeGazeApiViability
         // Detach view callbacks, restore the local pointer and release remaining page resources.
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            ReleaseButtonSounds();
             virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();
             StopExampleBarAnimation();
