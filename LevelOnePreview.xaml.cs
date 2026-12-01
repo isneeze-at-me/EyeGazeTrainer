@@ -281,6 +281,15 @@ namespace EyeGazeApiViability
 
         // Initialize persistent training models, visual controls and lifecycle callbacks.
         private readonly ButtonSelectionSound selectionSound = new ButtonSelectionSound();
+        private readonly ButtonSelectionSound successSound = new ButtonSelectionSound("PracticeSuccess.mp3");
+        // All present and future practices call this at confirmed success, never on a timer-only skip.
+        private void PlayPracticeSuccess() { successSound.Play(); }
+        private async Task PlayTriviaSuccessAsync()
+        {
+            // Let the short button click finish before rewarding the correct answer.
+            await Task.Delay(160);
+            if (currentScreen == AppScreen.Bonus && !stopping && !exitRequested) PlayPracticeSuccess();
+        }
         private readonly HashSet<Button> soundButtons = new HashSet<Button>();
 
         // Register real buttons (including dynamically built future controls).
@@ -304,7 +313,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -368,6 +377,7 @@ namespace EyeGazeApiViability
         private void OnPageLoaded(object sender, RoutedEventArgs e)
         {
             selectionSound.Prepare();
+            successSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -2401,6 +2411,7 @@ namespace EyeGazeApiViability
                 ? mouseClick : targetMeasurement.Observe(rawPoint, now, true);
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
             if (!acquired) return;
+            PlayPracticeSuccess();
             virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             TargetRing.StrokeThickness = 8;
             UpdateTargetDwellVisual(false);
@@ -2644,7 +2655,7 @@ namespace EyeGazeApiViability
                 stopping || exitRequested || currentTriviaQuestion == null) return;
             triviaAwaitingAnswer = false;
             bool right = selectedTrue == currentTriviaQuestion.IsTrue;
-            if (right) triviaCorrect++;
+            if (right) { triviaCorrect++; _ = PlayTriviaSuccessAsync(); }
             triviaAnswered++;
 
             // Accuracy measures successful gaze-button selection, not factual

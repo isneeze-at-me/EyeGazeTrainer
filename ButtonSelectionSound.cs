@@ -1,4 +1,4 @@
-// Shared button activation feedback. Never called from training target holds.
+// Shared reusable effect player: distinct button activation and practice success clips.
 using System;
 using Windows.Media.Core;
 using Windows.Media.Playback;
@@ -10,6 +10,8 @@ namespace EyeGazeApiViability
 {
     internal sealed class ButtonSelectionSound
     {
+        private readonly string asset;
+        public ButtonSelectionSound(string asset = "ButtonSelect.mp3") { this.asset = asset; }
         private MediaPlayer player;
         private MediaSource source;
         // A single independent player is reused; speech playback is untouched.
@@ -18,7 +20,7 @@ namespace EyeGazeApiViability
             if (player != null) return;
             try
             {
-                source = MediaSource.CreateFromUri(new Uri("ms-appx:///Assets/ButtonSelect.mp3"));
+                source = MediaSource.CreateFromUri(new Uri("ms-appx:///Assets/" + asset));
                 player = new MediaPlayer { AutoPlay = false, Volume = 1, IsMuted = false };
                 player.Source = source;
             }

@@ -884,8 +884,11 @@ namespace EyeGazeApiViability
                 stepTravel += displacement;
                 RecordLevelZeroCorrectMovement(dt);
                 if (discoveryMotionSeconds >= 15.0 && stepTravel >= .50)
+                {
+                    PlayPracticeSuccess();
                     NextMovementStep(MovementStep.Vertical,
                         "There you go! You're moving the cursor. Now look toward the top, then down toward the bottom. Move your eyes up and down for fifteen seconds.");
+                }
                 return;
             }
 
@@ -1078,6 +1081,7 @@ namespace EyeGazeApiViability
             if (stepMotionSeconds >= 15.0 && axisReversals >= 2 &&
                 stepTravel >= .35)
             {
+                PlayPracticeSuccess();
                 if (movementStep == MovementStep.Vertical)
                     NextMovementStep(MovementStep.Horizontal,
                         "Great work! You've completed fifteen seconds of up and down movement. Next, look left and right for fifteen seconds.");
@@ -1143,6 +1147,7 @@ namespace EyeGazeApiViability
             if (stepMotionSeconds >= 15.0 && axisReversals >= 2 &&
                 stepTravel >= .35)
             {
+                PlayPracticeSuccess();
                 if (movementStep == MovementStep.DiagonalDown)
                     NextMovementStep(MovementStep.DiagonalUp,
                         "Great work! You've completed the first diagonal. Now look from the bottom left toward the top right, then back again. Practice for fifteen seconds.");
@@ -1363,6 +1368,7 @@ namespace EyeGazeApiViability
         private void GoToLevelZeroPursuit(bool skipped = false)
         {
             if (levelZeroStage != LevelZeroStage.Explore) return;
+            if (!skipped) PlayPracticeSuccess();
             levelZeroStage = LevelZeroStage.Pursue;
             UpdateLevelZeroMovementGuide();
             levelZeroStageStarted = DateTimeOffset.UtcNow;
@@ -1383,6 +1389,7 @@ namespace EyeGazeApiViability
         private void GoToLevelZeroSelection(bool skipped = false)
         {
             if (levelZeroStage != LevelZeroStage.Pursue) return;
+            if (!skipped) PlayPracticeSuccess();
             levelZeroStage = LevelZeroStage.Continue;
             StopLevelZeroRendering();
             levelZeroStageStarted = DateTimeOffset.UtcNow;
