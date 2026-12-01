@@ -1998,15 +1998,24 @@ namespace EyeGazeApiViability
             TargetRing.Visibility = Visibility.Collapsed;
             TargetBullseye.Visibility = Visibility.Collapsed;
             HideTargetDwellVisual();
-            // No dwell or click is required to dismiss instructions.
-            _ = NarrateLessonAsync("Ready, set, look! Look directly at the center of each target and hold your gaze until it fills. Find all 35!",
-                AppScreen.Lesson, () =>
+            // Explain the purpose before giving task-specific directions.
+            // Both pages advance only after narration (or its reading-time fallback).
+            const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
+            LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
+            LessonIntroWords.Text = overview;
+            _ = NarrateLessonAsync(overview, AppScreen.Lesson, () =>
             {
-                lessonIntroActive = false;
-                LessonIntroOverlay.Visibility = Visibility.Collapsed;
-                LessonBackButton.Visibility = Visibility.Visible;
-                PresentNextTarget();
-            }, 5000);
+                LessonIntroHeading.Text = "TARGET PRACTICE";
+                LessonIntroWords.Text = practice;
+                _ = NarrateLessonAsync(practice, AppScreen.Lesson, () =>
+                {
+                    lessonIntroActive = false;
+                    LessonIntroOverlay.Visibility = Visibility.Collapsed;
+                    LessonBackButton.Visibility = Visibility.Visible;
+                    PresentNextTarget();
+                }, 16000);
+            }, 20000);
         }
 
         // Present bonus-round instructions before the first question.
@@ -2018,13 +2027,15 @@ namespace EyeGazeApiViability
             BonusIntroOverlay.Visibility = Visibility.Visible;
             // Apply the same guided, automatic transition to every future
             // mini-game; no unlearned selection action is needed.
-            _ = NarrateLessonAsync("Trivia time! Ten fun facts! Look at true or false to choose your answer. Try to look directly at the center of the button and keep your eyes steady until the button is selected.",
+            const string instructions = "Trivia time! This bonus round lets you practice using your new targeting skills to choose between two buttons. Look at TRUE or FALSE to answer each of the ten fun facts. Focus on the center of your chosen button until it is selected.";
+            BonusIntroWords.Text = instructions;
+            _ = NarrateLessonAsync(instructions,
                 AppScreen.Bonus, () =>
             {
                 bonusIntroActive = false;
                 BonusIntroOverlay.Visibility = Visibility.Collapsed;
                 _ = StartBonusRoundAsync();
-            }, 5000);
+            }, 18000);
         }
 
         // Handle a lesson placeholder without pretending the lesson is implemented.

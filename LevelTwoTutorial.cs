@@ -54,9 +54,11 @@ namespace EyeGazeApiViability
             levelTwoPanel.Children.Add(levelTwoField);
             levelTwoField.SizeChanged += (a,b) => LayoutLevelTwo();
             levelTwoWords = DwellText(42, Color.FromArgb(255,105,230,255));
+            levelTwoWords.Width = 1100;
             levelTwoWords.VerticalAlignment = VerticalAlignment.Center;
-            levelTwoWords.Margin = new Thickness(80);
-            levelTwoPanel.Children.Add(levelTwoWords);
+            var instructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+                Margin = new Thickness(80,120,80,40), IsHitTestVisible = false, Child = levelTwoWords };
+            levelTwoPanel.Children.Add(instructionsView);
             levelTwoStatus = DwellText(23, Colors.Gold);
             levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
             levelTwoStatus.Margin = new Thickness(180,20,20,0);
@@ -105,7 +107,18 @@ namespace EyeGazeApiViability
             dwellPreviousCenter = null; dwellNextAt = default(DateTimeOffset);
             dwellStage = 0; dwellTrial = 0; dwellRepeats = 0; shuffleScore = 0; shuffleMarker = -1;
             levelTwoTimer.Start();
-            BeginDwellStage();
+            // Start each replay with a fresh, noninteractive overview.
+            dwellReady = false;
+            ResetLevelTwoHold();
+            targetDwellWheel.SetReleaseMarker(null);
+            levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
+            shuffleTable.Visibility = levelTwoStatus.Visibility = Visibility.Collapsed;
+            levelTwoPower.Text = "";
+            SetLevelTwoBackPosition(false);
+            const string overview = "Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.";
+            levelTwoWords.Text = overview;
+            levelTwoWords.Visibility = Visibility.Visible;
+            _ = NarrateLessonAsync(overview, AppScreen.LevelTwo, BeginDwellStage, 20000);
         }
         private void StopLevelTwo()
         {
@@ -131,11 +144,12 @@ namespace EyeGazeApiViability
             levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
             levelTwoPower.Text = "";
             shuffleTable.Visibility = Visibility.Collapsed;
+            // Each practice starts with its learning purpose and specific action.
             string[] prompts = {
-                "Look at the center of each circle and hold your gaze until the selection timer completes. There are 35 targets.",
-                "Look at the circle until the timer starts. Then look away before it completes.",
-                "Select the circle, look away, then return to select it again. Select each circle three times.",
-                "Great job! On to shuffleboard. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
+                "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
+                "This practice teaches you how to stop an unwanted selection before it happens. Look at the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes.",
+                "This practice teaches you to release and select the same button again without accidental repeat selections. Look at the circle until it is selected, look away, then return to select it again. Select each circle three times.",
+                "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
             };
             levelTwoWords.Text = prompts[dwellStage];
             levelTwoWords.Visibility = Visibility.Visible;
@@ -146,7 +160,7 @@ namespace EyeGazeApiViability
                 levelTwoWords.Visibility = Visibility.Collapsed;
                 if (dwellStage == 3) shuffleTable.Visibility = Visibility.Visible;
                 PresentDwellTarget();
-            }, 3000);
+            }, 18000);
         }
         private void LayoutLevelTwo()
         {
