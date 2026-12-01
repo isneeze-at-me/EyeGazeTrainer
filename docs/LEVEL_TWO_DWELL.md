@@ -17,3 +17,6 @@ Nominal 160 DIP circles (reduced to fit small grid cells), white center bullseye
 
 ## Exercise 1 revision
 2000 ms hold replaces 1250 ms; new target-history storage key prevents mixing the two durations. Training exercises omit title and countdown; shuffleboard retains shot and score information. Back moves only for upper-left targets, returns to the left otherwise, resets dwell when relocated, and uses fresh layout coordinates plus raw-gaze fallback on both sides. Existing 1250 ms target history remains stored but is not shown as 2000 ms evidence. Build and hardware verification pending.
+
+## Cancellation exercise revision
+Exercise 2 (Cancel a Selection) now uses 1500 ms both for the visible activation threshold and the virtual measurement observation limit. Exercise 1 remains 2000 ms; Exercise 3 remains 1000 ms. Shuffleboard unchanged.

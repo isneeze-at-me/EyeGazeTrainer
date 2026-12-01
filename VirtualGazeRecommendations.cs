@@ -32,6 +32,9 @@ namespace EyeGazeApiViability
         private int pending;
         private string priorPair = "";
         private string currentPair = "";
+        private string pendingPair = "";
+        private int newTargetEvidence;
+        private int newCancellationEvidence;
         public VirtualGazeRecommendations()
         {
             for(int cell=0;cell<Cells;cell++) for(int k=0;k<4;k++)
@@ -54,7 +57,15 @@ namespace EyeGazeApiViability
                 }
                 catch { }
             }
-            try { object v; if(ApplicationData.Current.LocalSettings.Values.TryGetValue(Prefix+"pair",out v)) currentPair=Convert.ToString(v); } catch { }
+            try
+            {
+                var settings=ApplicationData.Current.LocalSettings.Values;
+                object v;
+                if(settings.TryGetValue(Prefix+"pair",out v)) currentPair=Convert.ToString(v);
+                if(settings.TryGetValue(Prefix+"pendingPair",out v)) pendingPair=Convert.ToString(v);
+                if(settings.TryGetValue(Prefix+"newTargetEvidence",out v)) newTargetEvidence=Math.Max(0,Math.Min(35,Convert.ToInt32(v)));
+                if(settings.TryGetValue(Prefix+"newCancellationEvidence",out v)) newCancellationEvidence=Math.Max(0,Math.Min(10,Convert.ToInt32(v)));
+            } catch { }
         }
         private static string Encode(int n)
         {
@@ -108,6 +119,8 @@ namespace EyeGazeApiViability
             var list=history[t.Cell,(int)t.Type]; list.Add(t);
             if(list.Count>Keep) list.RemoveAt(0);
             dirty[t.Cell,(int)t.Type]=true;
+            if(t.Type==Kind.Target) newTargetEvidence=Math.Min(35,newTargetEvidence+1);
+            if(t.Type==Kind.Cancel) newCancellationEvidence=Math.Min(10,newCancellationEvidence+1);
             if(++pending>=8) Flush();
         }
         public void Flush()
@@ -124,6 +137,17 @@ namespace EyeGazeApiViability
                 catch { }
             }
             pending=0;
+            SaveConfirmation();
+        }
+        private void SaveConfirmation()
+        {
+            try
+            {
+                var settings=ApplicationData.Current.LocalSettings.Values;
+                settings[Prefix+"pendingPair"]=pendingPair;
+                settings[Prefix+"newTargetEvidence"]=newTargetEvidence;
+                settings[Prefix+"newCancellationEvidence"]=newCancellationEvidence;
+            } catch { }
         }
         internal sealed class Result
         {
@@ -136,22 +160,32 @@ namespace EyeGazeApiViability
             public string Evidence { get { return HasPair ?
                 string.Format("{0}/35 regions · {1} target attempts · {2:0}% overall · center {3:0}% / edge {4:0}% / corners {5:0}% · {6} cancellation trials",
                 Coverage,N,Overall*100,Interior*100,Edge*100,Corner*100,CancellationN) :
-                Coverage+"/35 regions · "+N+" target attempts · awaiting reliable regional evidence"; } }
+                Coverage+"/35 regions with 3+ attempts · "+N+" target attempts · awaiting reliable regional evidence"; } }
         }
         // Conservative minimums: equal regional coverage, pooled edge/corner
         // tolerance, and a per-cell floor once enough observations exist.
         // Menu and game data are retained separately; menu successes cannot
         // disguise weak controlled target trials or establish user intention.
+        private static void RobustCounts(ref int n, ref int yes)
+        {
+            // Suppress a single contrary result only after at least seven
+            // other comparable observations agree. Repeated failures or
+            // successes remain evidence. Never delete the original record.
+            if(n<8) return;
+            if(yes==1) { n--; yes=0; }
+            else if(n-yes==1) n--;
+        }
+
         public Result Calculate()
         {
             var result=new Result();
             for(int c=0;c<Cells;c++)
             {
-                if(history[c,0].Count>0) result.Coverage++;
+                if(history[c,0].Count>=3) result.Coverage++;
                 result.N+=history[c,0].Count; result.MenuN+=history[c,1].Count; result.ReleaseN+=history[c,3].Count;
             }
-            if(result.Coverage<35||result.N<70) return result;
-            Result provisional=null;
+            if(result.Coverage<35||result.N<105) return result;
+            Result provisional=null, firstVerified=null, existing=null;
             for(int dwell=250;dwell<=2000;dwell+=50)
             for(int size=5;size<=80;size++)
             {
@@ -166,7 +200,8 @@ namespace EyeGazeApiViability
                         if(t.Limit<dwell||t.MaxSize<size) continue;
                         cn++; if(t.Best[size-5]>=dwell) cy++;
                     }
-                    if(cn==0) { cellOK=false; break; }
+                    if(cn<3) { cellOK=false; break; }
+                    RobustCounts(ref cn,ref cy);
                     if(cn>=5 && cy/(double)cn<.70) { cellOK=false; break; }
                     cover++; n+=cn; yes+=cy;
                     int row=c/7,col=c%7;
@@ -183,19 +218,54 @@ namespace EyeGazeApiViability
                         menuN++; if(t.Best[size-5]>=dwell) menuYes++;
                     }
                 }
-                if(!cellOK||cover<35||n<70) continue;
+                if(!cellOK||cover<35||n<105) continue;
                 double all=yes/(double)n,center=groupYes[0]/(double)groupN[0],edge=groupYes[1]/(double)groupN[1],corner=groupYes[2]/(double)groupN[2];
                 if(all<.95||center<.90||edge<.85||corner<.75) continue;
+                RobustCounts(ref menuN,ref menuYes);
                 if(menuN>=20&&menuYes/(double)menuN<.85) continue;
                 double accidental=cancelN>0?cancelYes/(double)cancelN:0;
                 if(cancelN>=10&&accidental>.05) continue;
                 var candidate=new Result { HasPair=true, Dwell=dwell, Size=size, Coverage=cover,N=n,
                     Overall=all,Interior=center,Edge=edge,Corner=corner, CancellationN=cancelN,
                     Accidental=accidental,CancellationVerified=cancelN>=20,MenuN=result.MenuN,ReleaseN=result.ReleaseN };
-                if(candidate.CancellationVerified) return Track(candidate);
+                if(dwell+"/"+size==currentPair) existing=candidate;
+                if(candidate.CancellationVerified && firstVerified==null) firstVerified=candidate;
                 if(provisional==null) provisional=candidate;
             }
-            return provisional==null?result:Track(provisional);
+            var preferred=firstVerified??provisional;
+            if(preferred==null)
+            {
+                // Do not present a stale pair that has ceased to meet the
+                // current safety criteria. Keep history for trend reporting.
+                pendingPair=""; newTargetEvidence=newCancellationEvidence=0; SaveConfirmation();
+                return result;
+            }
+            string pair=preferred.Dwell+"/"+preferred.Size;
+            if(pair==currentPair)
+            {
+                pendingPair=""; newTargetEvidence=newCancellationEvidence=0; SaveConfirmation();
+                return Track(preferred);
+            }
+            if(pair!=pendingPair)
+            {
+                pendingPair=pair; newTargetEvidence=newCancellationEvidence=0; SaveConfirmation();
+            }
+            // A new pair must survive additional evidence, not repeated
+            // diagnostics refreshes. Cancellation-only evidence cannot
+            // confirm a change in physical button size.
+            if(newTargetEvidence>=35 && (firstVerified==null || newCancellationEvidence>=10))
+            {
+                pendingPair=""; newTargetEvidence=newCancellationEvidence=0; SaveConfirmation();
+                return Track(preferred);
+            }
+            if(existing!=null)
+            {
+                var stable=Track(existing);
+                stable.Trend += " | awaiting confirmation of new estimate";
+                return stable;
+            }
+            result.Trend="New estimate awaiting additional practice";
+            return result;
         }
         private Result Track(Result result)
         {

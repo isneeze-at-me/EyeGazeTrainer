@@ -20,6 +20,8 @@ namespace EyeGazeApiViability
         private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
         private const int LevelTwoHoldMilliseconds = 2000;
+        private const int LevelTwoCancelMilliseconds = 1500;
+        private int CurrentDwellLimit { get { return dwellStage == 0 || dwellStage == 3 ? LevelTwoHoldMilliseconds : dwellStage == 1 ? LevelTwoCancelMilliseconds : TrainingTargetMeasurement.TargetHoldMilliseconds; } }
         private const int LevelTwoGridCount = SpatialAccuracyMap.Rows * SpatialAccuracyMap.Columns;
         private readonly List<int> dwellCells = new List<int>();
         private readonly TrainingTargetMeasurement dwellTargetMeasurement = new TrainingTargetMeasurement(LevelTwoHoldMilliseconds);
@@ -254,7 +256,7 @@ namespace EyeGazeApiViability
             {
                 var kind = dwellStage == 1 ? VirtualGazeRecommendations.Kind.Cancel :
                     dwellStage == 3 ? VirtualGazeRecommendations.Kind.Release : VirtualGazeRecommendations.Kind.Target;
-                int limit = dwellStage == 0 || dwellStage == 3 ? 2000 : TrainingTargetMeasurement.TargetHoldMilliseconds;
+                int limit = CurrentDwellLimit;
                 ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside);
             }
             if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
@@ -289,7 +291,7 @@ namespace EyeGazeApiViability
                     DrawDwellRing((phase <= 3000 ? phase : 6000-phase)/3000);
                     return;
                 }
-                double progress = ms / (dwellStage == 0 ? LevelTwoHoldMilliseconds : TrainingTargetMeasurement.TargetHoldMilliseconds);
+                double progress = ms / CurrentDwellLimit;
                 DrawDwellRing(progress);
                 if (progress < 1) return;
                 virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
