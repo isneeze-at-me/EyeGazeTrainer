@@ -1111,7 +1111,7 @@ namespace EyeGazeApiViability
                 // For the safety-critical Exit button, accept the same
                 // adaptive hit region under raw gaze as well. This prevents
                 // smoothing from delaying access when attention shifts to Exit.
-                if (button == ExitButton &&
+                if ((button == ExitButton || button == levelTwoBack) &&
                     InsideButton(button, rawPoint))
                     return button;
             }
@@ -1126,7 +1126,7 @@ namespace EyeGazeApiViability
                 button.ActualWidth <= 0 || button.ActualHeight <= 0) return false;
 
             Rect bounds;
-            if (!gazeButtonBounds.TryGetValue(button, out bounds) ||
+            if (button == levelTwoBack || !gazeButtonBounds.TryGetValue(button, out bounds) ||
                 bounds.Width != button.ActualWidth ||
                 bounds.Height != button.ActualHeight)
             {
@@ -1672,7 +1672,7 @@ namespace EyeGazeApiViability
                     skillMetricValues[i].Text = levelOneDiagnostics.Latest(i);
                     skillMetricStatuses[i].Text = levelOneDiagnostics.Summary(i);
                     if (dwellTargetSkills.Latest(i) != "NA")
-                        skillMetricDetails[i].Text += "\nLevel 2 (1250 ms): " + dwellTargetSkills.Latest(i);
+                        skillMetricDetails[i].Text += "\nLevel 2 (2000 ms): " + dwellTargetSkills.Latest(i);
                     // Individual direction counts appear in the optional compass view.
                 }
             }

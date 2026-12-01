@@ -157,7 +157,7 @@ namespace EyeGazeApiViability
                         if (category == 0 && levelOneTargets != null && observed != "NA")
                             Wrap(b, "      ", levelOneTargets.Summary(metric), Width - 8);
                         if (category == 0 && dwellTargets != null && dwellTargets.Latest(metric) != "NA")
-                            Wrap(b, "      ", "Level 2 (1250 ms): " + dwellTargets.Latest(metric) + " | " + dwellTargets.Summary(metric), Width - 8);
+                            Wrap(b, "      ", "Level 2 (2000 ms): " + dwellTargets.Latest(metric) + " | " + dwellTargets.Summary(metric), Width - 8);
                         if (category == 0 && metric == 4 && levelOneTargets != null)
                             Wrap(b, "      ", levelOneTargets.Directions(), Width - 8);
                     }

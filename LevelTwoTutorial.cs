@@ -19,11 +19,11 @@ namespace EyeGazeApiViability
         private Button[] levelTwoBackButtons;
         private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
-        private const int LevelTwoHoldMilliseconds = 1250;
+        private const int LevelTwoHoldMilliseconds = 2000;
         private const int LevelTwoGridCount = SpatialAccuracyMap.Rows * SpatialAccuracyMap.Columns;
         private readonly List<int> dwellCells = new List<int>();
         private readonly TrainingTargetMeasurement dwellTargetMeasurement = new TrainingTargetMeasurement(LevelTwoHoldMilliseconds);
-        private readonly LevelOneTargetDiagnostics dwellTargetSkills = new LevelOneTargetDiagnostics("EyeGazeTrainer.LevelTwo.TargetSessions.V1");
+        private readonly LevelOneTargetDiagnostics dwellTargetSkills = new LevelOneTargetDiagnostics("EyeGazeTrainer.LevelTwo.TargetSessions.2000ms.V1");
         private DateTimeOffset dwellNextAt, dwellShownAt, dwellRawStarted, dwellRawLast;
         private double? dwellArrival;
         private bool dwellTrialGap, dwellRawFailed, dwellRawComplete;
@@ -136,7 +136,8 @@ namespace EyeGazeApiViability
             };
             levelTwoWords.Text = prompts[dwellStage];
             levelTwoWords.Visibility = Visibility.Visible;
-            levelTwoStatus.Text = dwellStage == 3 ? "SHUFFLEBOARD" : "DWELL CONTROL";
+            levelTwoStatus.Visibility = dwellStage == 3 ? Visibility.Visible : Visibility.Collapsed;
+            levelTwoStatus.Text = dwellStage == 3 ? "SHUFFLEBOARD" : "";
             _ = NarrateLessonAsync(prompts[dwellStage], AppScreen.LevelTwo, () =>
             {
                 levelTwoWords.Visibility = Visibility.Collapsed;
@@ -160,13 +161,13 @@ namespace EyeGazeApiViability
             {
                 int col = dwellCell % SpatialAccuracyMap.Columns, row = dwellCell / SpatialAccuracyMap.Columns;
                 dwellCenter = new Point((col + .5)*w/SpatialAccuracyMap.Columns, (row + .5)*h/SpatialAccuracyMap.Rows);
-                bool right = dwellCenter.X < w/2;
-                levelTwoBack.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-                levelTwoBack.Margin = right ? new Thickness(0,16,20,0) : new Thickness(20,16,0,0);
+                bool right = row == 0 && dwellCenter.X < w/2;
+                SetLevelTwoBackPosition(right);
                 levelTwoStatus.VerticalAlignment = row == 0 ? VerticalAlignment.Bottom : VerticalAlignment.Top;
                 levelTwoStatus.Margin = new Thickness(20,16,20,16);
             }
             else dwellCenter = new Point(Clamp(dwellCenter.X, 90, w-90), Clamp(dwellCenter.Y, 145, h-85));
+            if (dwellStage != 0) SetLevelTwoBackPosition(false);
             // Nominal 160 DIP; fit inside each grid cell on smaller displays.
             double size = dwellStage == 3 ? 64 : dwellStage == 0 ?
                 Math.Min(160, Math.Min(w/SpatialAccuracyMap.Columns, h/SpatialAccuracyMap.Rows)-12) : 112;
@@ -177,6 +178,21 @@ namespace EyeGazeApiViability
             levelTwoPower.Width = size; Canvas.SetLeft(levelTwoPower, dwellCenter.X-size/2);
             Canvas.SetTop(levelTwoPower, dwellCenter.Y-10);
             gazeButtonBounds.Clear();
+        }
+        // Moving a control invalidates an in-progress gaze selection, even when its size is unchanged.
+        private void SetLevelTwoBackPosition(bool right)
+        {
+            var alignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (levelTwoBack.HorizontalAlignment == alignment) return;
+            levelTwoBack.HorizontalAlignment = alignment;
+            levelTwoBack.Margin = right ? new Thickness(0,16,20,0) : new Thickness(20,16,0,0);
+            gazeButtonBounds.Remove(levelTwoBack);
+            if (gazeControlTarget == levelTwoBack)
+            {
+                gazeControlTarget = null; gazeControlTriggered = false; buttonDwellWheel.Hide();
+            }
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
         }
         private void PresentDwellTarget()
         {
@@ -219,9 +235,7 @@ namespace EyeGazeApiViability
                 levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
                 levelTwoStatus.Margin = new Thickness(180,20,20,0);
             }
-            levelTwoStatus.Text = dwellStage == 3 ? "Shot " + (dwellTrial+1) + " of 10   ·   Score " + shuffleScore :
-                dwellStage == 2 ? "Release and repeat  ·  " + (dwellTrial+1) + "/5" :
-                (dwellStage == 0 ? "Hold and select" : "Cancel selection") + "  ·  " + (dwellTrial+1) + "/" + (dwellStage == 0 ? LevelTwoGridCount : 10);
+            levelTwoStatus.Text = dwellStage == 3 ? "Shot " + (dwellTrial+1) + " of 10   ·   Score " + shuffleScore : "";
             if (dwellStage == 3) DrawDwellRing(0);
         }
         private void DrawDwellRing(double progress)
@@ -339,7 +353,7 @@ namespace EyeGazeApiViability
             dwellStage++;
             BeginDwellStage();
         }
-        // Separate comparable 1250 ms target sessions from Level 1's 1000 ms rounds.
+        // Separate comparable 2000 ms target sessions from Level 1's 1000 ms rounds.
         // Raw gaze is retained only in the in-memory shared measurement helper.
         private void ObserveDwellTargetSkills(Point raw, Point filteredLocal, bool assistedInside, DateTimeOffset now)
         {

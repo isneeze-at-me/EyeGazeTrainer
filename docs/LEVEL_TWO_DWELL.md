@@ -14,3 +14,6 @@ Known initial limitations: independent puck shots (no collisions); no clinical v
 
 ## Exercise 1 expansion
 Nominal 160 DIP circles (reduced to fit small grid cells), white center bullseye, random cell order without replacement. Level 2 target metrics use a separate persistent history displayed alongside Level 1 in Skills/Targets and export. Valid raw settled precision and RMS jitter feed the shared maps and report; Level 1 speed, fixed-duration first-hold history and dwell recommendation are not contaminated. Shared accuracy grid receives precision only for these trials. Windows build and live tracking remain unverified.
+
+## Exercise 1 revision
+2000 ms hold replaces 1250 ms; new target-history storage key prevents mixing the two durations. Training exercises omit title and countdown; shuffleboard retains shot and score information. Back moves only for upper-left targets, returns to the left otherwise, resets dwell when relocated, and uses fresh layout coordinates plus raw-gaze fallback on both sides. Existing 1250 ms target history remains stored but is not shown as 2000 ms evidence. Build and hardware verification pending.
