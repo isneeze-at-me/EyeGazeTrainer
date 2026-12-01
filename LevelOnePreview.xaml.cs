@@ -907,7 +907,7 @@ namespace EyeGazeApiViability
                 RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
                 HideTargetDwellVisual();
                 buttonDwellWheel.Hide();
-                if (currentScreen == AppScreen.LevelTwo) ResetLevelTwoHold();
+                if (currentScreen == AppScreen.LevelTwo) { if (dwellStage == 0) dwellTrialGap = true; ResetLevelTwoHold(); }
                 ProcessGazeControl(p, p);
                 e.Handled = true;
                 return;
@@ -1671,6 +1671,8 @@ namespace EyeGazeApiViability
                 {
                     skillMetricValues[i].Text = levelOneDiagnostics.Latest(i);
                     skillMetricStatuses[i].Text = levelOneDiagnostics.Summary(i);
+                    if (dwellTargetSkills.Latest(i) != "NA")
+                        skillMetricDetails[i].Text += "\nLevel 2 (1250 ms): " + dwellTargetSkills.Latest(i);
                     // Individual direction counts appear in the optional compass view.
                 }
             }
@@ -1810,7 +1812,7 @@ namespace EyeGazeApiViability
                             LevelZeroMetricValue(2), LevelZeroMetricValue(3),
                             LevelZeroMetricValue(4), LevelZeroMetricValue(5) },
                     Enumerable.Range(0, 6).Select(LevelZeroExtraValue).ToArray(),
-                    LastLevelZeroSessions(100), levelOneDiagnostics, levelTwoStats);
+                    LastLevelZeroSessions(100), levelOneDiagnostics, levelTwoStats, dwellTargetSkills);
 
                 string name = "EyeGazeTrainer_TherapistReport_" +
                     now.ToString("yyyyMMdd_HHmmss") + ".txt";

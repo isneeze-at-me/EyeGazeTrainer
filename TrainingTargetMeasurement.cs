@@ -18,6 +18,9 @@ namespace EyeGazeApiViability
     internal sealed class TrainingTargetMeasurement
     {
         public const int TargetHoldMilliseconds = 1000;
+        private readonly int holdMilliseconds;
+        public TrainingTargetMeasurement(int holdMilliseconds = TargetHoldMilliseconds)
+        { this.holdMilliseconds = Math.Max(1, holdMilliseconds); }
         private const int LostGazeMilliseconds = 300;
         private const int SettledWindowMilliseconds = 300;
         // Very short border flickers are not deliberate dwell attempts.
@@ -112,7 +115,7 @@ namespace EyeGazeApiViability
             samples.Enqueue(new GazeSample { When = now, Raw = raw });
 
             HoldProgress = Math.Max(0, Math.Min(1,
-                (now - enteredAt).TotalMilliseconds / TargetHoldMilliseconds));
+                (now - enteredAt).TotalMilliseconds / holdMilliseconds));
             if (HoldProgress < 1) return false;
             acquired = true;
             return true;

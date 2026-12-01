@@ -14,7 +14,7 @@ namespace EyeGazeApiViability
 {
     internal sealed class LevelOneTargetDiagnostics
     {
-        private const string StorageKey = "EyeGazeTrainer.LevelOne.TargetSessions.V1";
+        private readonly string storageKey;
         private const int HistoryLimit = 20;
         private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
         private static readonly string[] DirectionNames =
@@ -43,12 +43,13 @@ namespace EyeGazeApiViability
 
         // Restore only valid bounded session summaries. Missing data is NaN
         // internally and NA in the UI, never an invented zero measurement.
-        public LevelOneTargetDiagnostics()
+        public LevelOneTargetDiagnostics(string storageKey = "EyeGazeTrainer.LevelOne.TargetSessions.V1")
         {
+            this.storageKey = storageKey;
             try
             {
                 object value;
-                if (!ApplicationData.Current.LocalSettings.Values.TryGetValue(StorageKey, out value)) return;
+                if (!ApplicationData.Current.LocalSettings.Values.TryGetValue(storageKey, out value)) return;
                 foreach (string line in Convert.ToString(value).Split(';'))
                 {
                     string[] f = line.Split(',');
@@ -250,7 +251,7 @@ namespace EyeGazeApiViability
                     f.Add(s.BonusJitterCount.ToString(Culture)); f.Add(s.BonusJitterTotal.ToString("R", Culture));
                     rows.Add(string.Join(",", f));
                 }
-                ApplicationData.Current.LocalSettings.Values[StorageKey] = string.Join(";", rows);
+                ApplicationData.Current.LocalSettings.Values[storageKey] = string.Join(";", rows);
             }
             catch (Exception) { /* Storage must not block selection or Exit. */ }
         }

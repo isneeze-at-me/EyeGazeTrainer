@@ -2,7 +2,7 @@
 
 Implemented on Test; build and PCEye 5 validation pending.
 
-Three exercises: ten complete holds, ten deliberate cancellations, five locations with three selections each. Uses shared gaze stream, adaptive circular hit testing and shared radial wheel. Completed native gaze sessions save six aggregate metrics locally, latest/previous values and observation counts; no coordinates or mouse measurements. Tracking gaps invalidate a hold instead of firing a shot. Shuffleboard has ten shots, a new nonrepeating 25–85% marker, 3000 ms rise/fall, release after 120 ms confirmed outside with power frozen at initial exit, and 3/2/1 points within 3/7/12 percentage points. Personal best persists. No coaching during game. Back uses shared navigation.
+Three exercises: 35 complete holds (one per 7×5 cell, 1250 ms dwell, 500 ms blank interval), ten deliberate cancellations, five locations with three selections each. Uses shared gaze stream, adaptive circular hit testing and shared radial wheel. Completed native gaze sessions save six aggregate metrics locally, latest/previous values and observation counts; no coordinates or mouse measurements. Tracking gaps invalidate a hold instead of firing a shot. Shuffleboard has ten shots, a new nonrepeating 25–85% marker, 3000 ms rise/fall, release after 120 ms confirmed outside with power frozen at initial exit, and 3/2/1 points within 3/7/12 percentage points. Personal best persists. No coaching during game. Back uses shared navigation.
 
 ## Pending hardware checks
 - Verify narration finishes before target appears, cancellation and rearm, tracking loss, and mouse hover fallback.
@@ -11,3 +11,6 @@ Three exercises: ten complete holds, ten deliberate cancellations, five location
 - Verify Levels 0/1 and TD Control recovery unchanged.
 
 Known initial limitations: independent puck shots (no collisions); no clinical validation; no Windows build executed here.
+
+## Exercise 1 expansion
+Nominal 160 DIP circles (reduced to fit small grid cells), white center bullseye, random cell order without replacement. Level 2 target metrics use a separate persistent history displayed alongside Level 1 in Skills/Targets and export. Valid raw settled precision and RMS jitter feed the shared maps and report; Level 1 speed, fixed-duration first-hold history and dwell recommendation are not contaminated. Shared accuracy grid receives precision only for these trials. Windows build and live tracking remain unverified.
