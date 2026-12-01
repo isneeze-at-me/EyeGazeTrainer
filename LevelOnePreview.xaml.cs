@@ -1123,9 +1123,9 @@ namespace EyeGazeApiViability
             {
                 case AppScreen.Levels: return levelsButtons;
                 case AppScreen.LevelTwo: return levelTwoBackButtons;
-                case AppScreen.Lesson: return lessonIntroActive ? noGazeButtons : lessonButtons;
+                case AppScreen.Lesson: return lessonButtons;
                 case AppScreen.Bonus:
-                    return bonusIntroActive ? noGazeButtons :
+                    return bonusIntroActive ? bonusBackOnlyButtons :
                            triviaAwaitingAnswer ? bonusButtons : bonusBackOnlyButtons;
                 case AppScreen.Settings: return displayButtons;
                 case AppScreen.LevelZero:
@@ -1158,7 +1158,7 @@ namespace EyeGazeApiViability
                 // For the safety-critical Exit button, accept the same
                 // adaptive hit region under raw gaze as well. This prevents
                 // smoothing from delaying access when attention shifts to Exit.
-                if ((button == ExitButton || button == levelTwoBack) &&
+                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton) &&
                     InsideButton(button, rawPoint))
                     return button;
             }
@@ -1173,7 +1173,7 @@ namespace EyeGazeApiViability
                 button.ActualWidth <= 0 || button.ActualHeight <= 0) return false;
 
             Rect bounds;
-            if (button == levelTwoBack || !gazeButtonBounds.TryGetValue(button, out bounds) ||
+            if (button == levelTwoBack || button == LessonBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
                 bounds.Width != button.ActualWidth ||
                 bounds.Height != button.ActualHeight)
             {
@@ -2025,7 +2025,8 @@ namespace EyeGazeApiViability
         {
             LessonIntroOverlay.Visibility = Visibility.Visible;
             TargetCountdown.Visibility = Visibility.Collapsed;
-            LessonBackButton.Visibility = Visibility.Collapsed;
+            SetLessonBackPosition(false);
+            LessonBackButton.Visibility = Visibility.Visible;
             TargetRing.Visibility = Visibility.Collapsed;
             TargetBullseye.Visibility = Visibility.Collapsed;
             HideTargetDwellVisual();
@@ -2056,6 +2057,7 @@ namespace EyeGazeApiViability
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
             BonusFinalPanel.Visibility = Visibility.Collapsed;
             BonusIntroOverlay.Visibility = Visibility.Visible;
+            BonusBackButton.Visibility = Visibility.Visible;
             // Apply the same guided, automatic transition to every future
             // mini-game; no unlearned selection action is needed.
             const string instructions = "Trivia time! This bonus round lets you practice using your new targeting skills to choose between two buttons. Look at TRUE or FALSE to answer each of the ten fun facts. Focus on the center of your chosen button until it is selected.";
@@ -2529,8 +2531,7 @@ namespace EyeGazeApiViability
                 bonusTransitionTimer = null;
             }
             CompletionOverlay.Visibility = Visibility.Collapsed;
-            LessonBackButton.Visibility = lessonIntroActive
-                ? Visibility.Collapsed : Visibility.Visible;
+            LessonBackButton.Visibility = Visibility.Visible;
         }
 
         // Identify whether a control represents a trivia answer.

@@ -8,6 +8,23 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Shared accessible control styles === -->
   <Page.Resources>
+    <!-- Shared instruction screen typography; Level 2 uses these same resources. -->
+    <Style x:Key="InstructionTitleStyle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#FFD84D"/>
+      <Setter Property="FontFamily" Value="Comic Sans MS"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="64"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="InstructionBodyStyle" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#69E6FF"/>
+      <Setter Property="FontFamily" Value="Comic Sans MS"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="42"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
     <!-- Accessible high-contrast button palette. Keep native UWP focus,
          pointer, and click semantics for eye-gaze hit testing. -->
     <Style x:Key="PrimaryGazeButton" TargetType="Button">
@@ -703,15 +720,11 @@
       </Border>
       <!-- Intro uses the same bright, playful style as Level 1 completion. -->
       <Grid x:Name="LessonIntroOverlay" Background="Black"
-            Visibility="Collapsed" IsHitTestVisible="False" Padding="28">
-        <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+            Visibility="Collapsed" IsHitTestVisible="False">
+        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Margin="80,120,80,40">
           <StackPanel Width="1100" Spacing="22">
-            <TextBlock x:Name="LessonIntroHeading" Foreground="#FFD84D"
-                       FontFamily="Comic Sans MS" FontWeight="Bold" FontSize="64"
-                       TextAlignment="Center" TextWrapping="Wrap"/>
-            <TextBlock x:Name="LessonIntroWords" Foreground="#69E6FF"
-                       FontFamily="Comic Sans MS" FontWeight="Bold" FontSize="42"
-                       TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock x:Name="LessonIntroHeading" Style="{StaticResource InstructionTitleStyle}"/>
+            <TextBlock x:Name="LessonIntroWords" Style="{StaticResource InstructionBodyStyle}"/>
           </StackPanel>
         </Viewbox>
       </Grid>
@@ -782,27 +795,23 @@
           </StackPanel>
         </Viewbox>
       </Grid>
+      <!-- Intro covers both rows; Back remains above it and gaze-selectable. -->
+      <Grid x:Name="BonusIntroOverlay" Grid.RowSpan="2" Background="Black"
+            Margin="-24" Visibility="Collapsed" IsHitTestVisible="False">
+        <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Margin="80,120,80,40">
+          <StackPanel Width="1100" Spacing="22">
+            <TextBlock Text="TRIVIA BONUS ROUND" Style="{StaticResource InstructionTitleStyle}"/>
+            <TextBlock x:Name="BonusIntroWords" Style="{StaticResource InstructionBodyStyle}"/>
+          </StackPanel>
+        </Viewbox>
+      </Grid>
       <Button Style="{StaticResource DangerGazeButton}" x:Name="BonusBackButton"
               Content="BACK" Click="OnBackToLevels" MinHeight="86" MinWidth="155"
               Padding="16,12" FontSize="22" FontWeight="Bold"
               HorizontalAlignment="Left" VerticalAlignment="Top"
-              Margin="20,16,0,0"/>
+              Margin="-4,-8,0,0"/>
     </Grid>
 
-    <!-- Automatic bonus intro; no answer buttons are available until it ends. -->
-    <Grid x:Name="BonusIntroOverlay" Background="Black"
-          Visibility="Collapsed" IsHitTestVisible="False" Padding="28">
-      <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
-        <StackPanel Width="1100" Spacing="22">
-          <TextBlock Text="Trivia Time!" Foreground="#FFD84D"
-                     FontFamily="Comic Sans MS" FontWeight="Bold" FontSize="76"
-                     TextAlignment="Center" TextWrapping="Wrap"/>
-          <TextBlock x:Name="BonusIntroWords" Foreground="#69E6FF"
-                     FontFamily="Comic Sans MS" FontWeight="Bold" FontSize="42"
-                     TextAlignment="Center" TextWrapping="Wrap"/>
-        </StackPanel>
-      </Viewbox>
-    </Grid>
     <Grid x:Name="DisplaySettingsPanel" Background="#101827" Visibility="Collapsed">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto"/>

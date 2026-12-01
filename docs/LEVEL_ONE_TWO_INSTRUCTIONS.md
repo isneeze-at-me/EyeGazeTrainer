@@ -29,3 +29,6 @@ Great job! On to shuffleboard. This bonus round lets you practice choosing exact
 
 ## Presentation
 The same script is displayed and narrated; the overview and practice instructions advance automatically after narration and a minimum reading period (20 seconds for the overview, 16–18 for practice). No new gaze selection is required. The instructions disappear before practice begins; coaching, scoring, dwell thresholds and bonus mechanics are unchanged. Text retains existing high-contrast colors and font, with down-only scaling for small windows. Verify navigation/replay, speech failure fallback, and small-display text legibility.
+
+## Unified presentation revision
+All seven Level 1/2 overview, practice and bonus instruction screens use shared 64 DIP gold title and 42 DIP cyan body styles, identical 1100 DIP design width, 22 DIP spacing and down-only scaling with room for a common upper-left Back button. Back is available during narration using native click or shared gaze selection and returns to the level menu; existing narration cancellation prevents stale practice start. The trivia overlay is inside the bonus panel, behind its Back control. Level 2 hides instruction headings and body during practice. Scripts and timing unchanged. Verify layout and Back during each introduction on Windows/PCEye 5.

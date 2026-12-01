@@ -17,7 +17,8 @@ namespace EyeGazeApiViability
         private Canvas levelTwoField, shuffleTable;
         private Button levelTwoBack;
         private Button[] levelTwoBackButtons;
-        private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower;
+        private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower, levelTwoHeading;
+        private Viewbox levelTwoInstructionsView;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
         private const int LevelTwoHoldMilliseconds = 2000;
         private const int LevelTwoCancelMilliseconds = 1500;
@@ -53,12 +54,15 @@ namespace EyeGazeApiViability
             levelTwoField = new Canvas { Background = DwellBrush(Colors.Black) };
             levelTwoPanel.Children.Add(levelTwoField);
             levelTwoField.SizeChanged += (a,b) => LayoutLevelTwo();
-            levelTwoWords = DwellText(42, Color.FromArgb(255,105,230,255));
-            levelTwoWords.Width = 1100;
-            levelTwoWords.VerticalAlignment = VerticalAlignment.Center;
-            var instructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
-                Margin = new Thickness(80,120,80,40), IsHitTestVisible = false, Child = levelTwoWords };
-            levelTwoPanel.Children.Add(instructionsView);
+            levelTwoHeading = new TextBlock { Style = (Style)Resources["InstructionTitleStyle"] };
+            levelTwoWords = new TextBlock { Style = (Style)Resources["InstructionBodyStyle"] };
+            var instructionsStack = new StackPanel { Width = 1100, Spacing = 22 };
+            instructionsStack.Children.Add(levelTwoHeading);
+            instructionsStack.Children.Add(levelTwoWords);
+            levelTwoInstructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+                Margin = new Thickness(80,120,80,40), IsHitTestVisible = false, Child = instructionsStack,
+                Visibility = Visibility.Collapsed };
+            levelTwoPanel.Children.Add(levelTwoInstructionsView);
             levelTwoStatus = DwellText(23, Colors.Gold);
             levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
             levelTwoStatus.Margin = new Thickness(180,20,20,0);
@@ -85,7 +89,8 @@ namespace EyeGazeApiViability
             shufflePuck = new Ellipse { Width = 28, Height = 28, Fill = DwellBrush(Colors.DodgerBlue), Stroke = DwellBrush(Colors.White), StrokeThickness = 2 };
             Canvas.SetLeft(shufflePuck, 136); shuffleTable.Children.Add(shufflePuck);
             levelTwoBack = new Button { Content = "BACK", Style = (Style)Resources["DangerGazeButton"], MinWidth = 155, MinHeight = 86,
-                FontSize = 22, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20,16,0,0) };
+                FontSize = 22, FontWeight = Windows.UI.Text.FontWeights.Bold, Padding = new Thickness(16,12,16,12),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20,16,0,0) };
             levelTwoBack.Click += OnBackToLevels;
             levelTwoPanel.Children.Add(levelTwoBack);
             levelTwoBackButtons = new[] { levelTwoBack };
@@ -116,8 +121,7 @@ namespace EyeGazeApiViability
             levelTwoPower.Text = "";
             SetLevelTwoBackPosition(false);
             const string overview = "Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.";
-            levelTwoWords.Text = overview;
-            levelTwoWords.Visibility = Visibility.Visible;
+            ShowLevelTwoInstructions("LEVEL 2 — DWELL CONTROL", overview);
             _ = NarrateLessonAsync(overview, AppScreen.LevelTwo, BeginDwellStage, 20000);
         }
         private void StopLevelTwo()
@@ -136,6 +140,14 @@ namespace EyeGazeApiViability
             dwellTargetMeasurement.CancelHold();
             if (targetDwellWheel != null) targetDwellWheel.Hide();
         }
+        private void ShowLevelTwoInstructions(string title, string words)
+        {
+            SetLevelTwoBackPosition(false);
+            levelTwoHeading.Text = title;
+            levelTwoWords.Text = words;
+            levelTwoInstructionsView.Visibility = Visibility.Visible;
+            levelTwoStatus.Visibility = Visibility.Collapsed;
+        }
         private void BeginDwellStage()
         {
             dwellReady = false; dwellTrial = 0; dwellRepeats = 0;
@@ -151,14 +163,17 @@ namespace EyeGazeApiViability
                 "This practice teaches you to release and select the same button again without accidental repeat selections. Look at the circle until it is selected, look away, then return to select it again. Select each circle three times.",
                 "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
             };
-            levelTwoWords.Text = prompts[dwellStage];
-            levelTwoWords.Visibility = Visibility.Visible;
-            levelTwoStatus.Visibility = dwellStage == 3 ? Visibility.Visible : Visibility.Collapsed;
-            levelTwoStatus.Text = dwellStage == 3 ? "SHUFFLEBOARD" : "";
+            string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
+            ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
+            levelTwoStatus.Text = "";
             _ = NarrateLessonAsync(prompts[dwellStage], AppScreen.LevelTwo, () =>
             {
-                levelTwoWords.Visibility = Visibility.Collapsed;
-                if (dwellStage == 3) shuffleTable.Visibility = Visibility.Visible;
+                levelTwoInstructionsView.Visibility = Visibility.Collapsed;
+                if (dwellStage == 3)
+                {
+                    shuffleTable.Visibility = Visibility.Visible;
+                    levelTwoStatus.Visibility = Visibility.Visible;
+                }
                 PresentDwellTarget();
             }, 18000);
         }
@@ -184,7 +199,7 @@ namespace EyeGazeApiViability
                 levelTwoStatus.Margin = new Thickness(20,16,20,16);
             }
             else dwellCenter = new Point(Clamp(dwellCenter.X, 90, w-90), Clamp(dwellCenter.Y, 145, h-85));
-            if (dwellStage != 0) SetLevelTwoBackPosition(false);
+            if (dwellStage != 0 || levelTwoInstructionsView.Visibility == Visibility.Visible) SetLevelTwoBackPosition(false);
             // Nominal 160 DIP; fit inside each grid cell on smaller displays.
             double size = dwellStage == 3 ? 64 : dwellStage == 0 ?
                 Math.Min(160, Math.Min(w/SpatialAccuracyMap.Columns, h/SpatialAccuracyMap.Rows)-12) : 112;
@@ -453,9 +468,7 @@ namespace EyeGazeApiViability
                 if (++dwellTrial < 10) { PresentDwellTarget(); return; }
                 levelTwoStats.SaveBest(shuffleScore);
                 shuffleTable.Visibility = Visibility.Collapsed;
-                levelTwoWords.Text = "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best;
-                levelTwoWords.Visibility = Visibility.Visible;
-                levelTwoStatus.Text = "ROUND COMPLETE";
+                ShowLevelTwoInstructions("ROUND COMPLETE", "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best);
                 targetDwellWheel.SetReleaseMarker(null);
                 return;
             }
