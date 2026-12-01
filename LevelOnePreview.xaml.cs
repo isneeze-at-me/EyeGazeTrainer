@@ -1225,6 +1225,7 @@ namespace EyeGazeApiViability
         // Switch the visible training screen and reset navigation and dwell state.
         private void ShowScreen(AppScreen screen)
         {
+            ClearInstructionSkip();
             practiceStartSound.Stop();
             completionSound.Stop();
             RegisterButtonSounds(RootLayout);
@@ -1944,9 +1945,45 @@ namespace EyeGazeApiViability
         }
 
         // Return to the lesson selection screen.
+        private Action pendingInstructionAdvance;
+        private Button instructionSkipButton;
+        // All instruction pages with an existing Back control share this lifecycle.
+        private void ClearInstructionSkip()
+        {
+            if (instructionSkipButton != null) instructionSkipButton.Content = "BACK";
+            instructionSkipButton = null;
+            pendingInstructionAdvance = null;
+        }
+        private void AdvanceSkippableInstruction()
+        {
+            var next = pendingInstructionAdvance;
+            if (next == null || stopping || exitRequested) return;
+            ClearInstructionSkip();
+            StopLessonNarration();
+            // A held gaze must not skip a second page or activate the newly restored Back.
+            gazeControlTarget = null;
+            gazeControlTriggered = false;
+            buttonDwellWheel.Hide();
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
+            next();
+        }
+        private void NarrateSkippableInstruction(string words, AppScreen screen, Button button, Action next, int minimumDisplayMilliseconds)
+        {
+            ClearInstructionSkip();
+            instructionSkipButton = button;
+            button.Content = "SKIP";
+            pendingInstructionAdvance = next;
+            _ = NarrateLessonAsync(words, screen, AdvanceSkippableInstruction, minimumDisplayMilliseconds);
+        }
         private void OnBackToLevels(object sender, RoutedEventArgs e)
         {
             if (stopping || exitRequested) return;
+            if (pendingInstructionAdvance != null && (sender == null || sender == instructionSkipButton))
+            {
+                AdvanceSkippableInstruction();
+                return;
+            }
             CancelBonusQuestionTimer();
             // An unfinished lesson does not mark the level completed.
             completed = false;
@@ -2071,11 +2108,11 @@ namespace EyeGazeApiViability
             const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
-            _ = NarrateLessonAsync(overview, AppScreen.Lesson, () =>
+            NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>
             {
                 LessonIntroHeading.Text = "TARGET PRACTICE";
                 LessonIntroWords.Text = practice;
-                _ = NarrateLessonAsync(practice, AppScreen.Lesson, () =>
+                NarrateSkippableInstruction(practice, AppScreen.Lesson, LessonBackButton, () =>
                 {
                     lessonIntroActive = false;
                     LessonIntroOverlay.Visibility = Visibility.Collapsed;
@@ -2099,8 +2136,8 @@ namespace EyeGazeApiViability
             // mini-game; no unlearned selection action is needed.
             const string instructions = "Trivia time! This bonus round lets you practice using your new targeting skills to choose between two buttons. Look at TRUE or FALSE to answer each of the ten fun facts. Focus on the center of your chosen button until it is selected.";
             BonusIntroWords.Text = instructions;
-            _ = NarrateLessonAsync(instructions,
-                AppScreen.Bonus, () =>
+            NarrateSkippableInstruction(instructions,
+                AppScreen.Bonus, BonusBackButton, () =>
             {
                 bonusIntroActive = false;
                 BonusIntroOverlay.Visibility = Visibility.Collapsed;
@@ -3152,6 +3189,7 @@ namespace EyeGazeApiViability
         {
             if (exitRequested || stopping) return;
             exitRequested = true;
+            ClearInstructionSkip();
             virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();
             StopExampleBarAnimation();
@@ -3357,6 +3395,7 @@ namespace EyeGazeApiViability
         // Detach view callbacks, restore the local pointer and release remaining page resources.
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            ClearInstructionSkip();
             ReleaseButtonSounds();
             virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();

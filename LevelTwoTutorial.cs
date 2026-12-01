@@ -123,7 +123,7 @@ namespace EyeGazeApiViability
             SetLevelTwoBackPosition(false);
             const string overview = "Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.";
             ShowLevelTwoInstructions("LEVEL 2 — DWELL CONTROL", overview);
-            _ = NarrateLessonAsync(overview, AppScreen.LevelTwo, BeginDwellStage, 20000);
+            NarrateSkippableInstruction(overview, AppScreen.LevelTwo, levelTwoBack, BeginDwellStage, 20000);
         }
         private void StopLevelTwo()
         {
@@ -168,7 +168,7 @@ namespace EyeGazeApiViability
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
             ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
             levelTwoStatus.Text = "";
-            _ = NarrateLessonAsync(prompts[dwellStage], AppScreen.LevelTwo, () =>
+            NarrateSkippableInstruction(prompts[dwellStage], AppScreen.LevelTwo, levelTwoBack, () =>
             {
                 levelTwoInstructionsView.Visibility = Visibility.Collapsed;
                 PlayPracticeStart();
