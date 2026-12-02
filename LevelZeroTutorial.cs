@@ -285,6 +285,8 @@ namespace EyeGazeApiViability
             HideSessionProgress();
             LevelZeroInstructionText.Text = words;
             LevelZeroInstructionPanel.Visibility = Visibility.Visible;
+            LevelZeroBackButton.Content = "SKIP";
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(LevelZeroBackButton, "Skip instructions");
             if (zeroExample == null) zeroExample = new InstructionAnimation(LevelZeroInstructionExample);
             var mode = levelZeroStage == LevelZeroStage.Pursue ? InstructionAnimation.Mode.Pursuit :
                 levelZeroStage == LevelZeroStage.Continue ? InstructionAnimation.Mode.Home :
@@ -301,6 +303,8 @@ namespace EyeGazeApiViability
             zeroExample?.Stop();
             LevelZeroInstructionPanel.Visibility = Visibility.Collapsed;
             LevelZeroInstructionText.Text = "";
+            LevelZeroBackButton.Content = "BACK";
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(LevelZeroBackButton, "Back to Level Menu");
         }
 
         // Important stage directions take precedence over ordinary praise.
@@ -456,6 +460,9 @@ namespace EyeGazeApiViability
             }
             catch (Exception ex)
             {
+                // A deliberately skipped utterance is not a voice failure.
+                // A stale task must never modify a newer instruction.
+                if (version != levelZeroNarrationVersion) return;
                 levelZeroSpeechUnavailable = true;
                 levelZeroFeedbackQueue.Clear();
                 levelZeroPendingInstruction = null;
@@ -1512,12 +1519,80 @@ namespace EyeGazeApiViability
             PlayPracticeStart();
         }
 
-        // Back is available even before the introductory dwell skill is taught.
-        // It is optional and never completes the introduction or advances a step.
+        // Skip only narration, never the exercise or its completion requirements.
         private void OnLevelZeroBack(object sender, RoutedEventArgs e)
         {
             if (currentScreen != AppScreen.LevelZero || stopping || exitRequested) return;
+            if (LevelZeroInstructionPanel.Visibility == Visibility.Visible &&
+                (movementWaitingForInstructions || levelZeroStageWaitingForInstructions))
+            {
+                SkipLevelZeroInstruction();
+                return;
+            }
             OnBackToLevels(LevelZeroBackButton, e);
+        }
+
+        private void SkipLevelZeroInstruction()
+        {
+            bool movement = movementWaitingForInstructions && levelZeroStage == LevelZeroStage.Explore;
+            bool stage = levelZeroStageWaitingForInstructions;
+            if (!movement && !stage) return;
+
+            // Invalidate synthesis and playback callbacks before cancelling.
+            // Detach/dispose the old player so late native events cannot
+            // complete a subsequent utterance.
+            levelZeroNarrationVersion++;
+            var completion = levelZeroPlaybackCompletion;
+            levelZeroPlaybackCompletion = null;
+            if (levelZeroAudioPlayer != null)
+            {
+                levelZeroAudioPlayer.MediaFailed -= OnLevelZeroMediaPlayerFailed;
+                levelZeroAudioPlayer.MediaEnded -= OnLevelZeroMediaEnded;
+                levelZeroAudioPlayer.Pause();
+                levelZeroAudioPlayer.Source = null;
+                levelZeroAudioPlayer.Dispose();
+                levelZeroAudioPlayer = null;
+            }
+            completion?.TrySetResult(false);
+            if (levelZeroActiveSpeechStream != null)
+            {
+                levelZeroActiveSpeechStream.Dispose();
+                levelZeroActiveSpeechStream = null;
+            }
+            levelZeroSpeechBusy = false;
+            levelZeroPendingInstruction = null;
+            levelZeroFeedbackQueue.Clear();
+
+            HideLevelZeroInstructionText();
+            gazeControlTarget = null;
+            gazeControlTriggered = false;
+            virtualButtonHold = null;
+            buttonDwellWheel.Hide();
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
+
+            if (movement)
+            {
+                ResetMovementStep();
+                movementWaitingForInstructions = false;
+                movementInstructionSpeech = null;
+                PlayPracticeStart();
+                UpdateLevelZeroMovementGuide();
+            }
+            else
+            {
+                levelZeroStageStarted = DateTimeOffset.UtcNow;
+                levelZeroStageWaitingForInstructions = false;
+                levelZeroStageInstructionSpeech = null;
+                if (levelZeroStage == LevelZeroStage.Pursue)
+                    BeginLevelZeroPursuitMotion();
+                else if (levelZeroStage == LevelZeroStage.Continue && levelZeroButtonExplanationPending)
+                    RevealLevelZeroContinueButton();
+            }
+            // Home reveal has its own rearm logic; keep the Skip-to-Back
+            // transition protected even when Home appears far from gaze.
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
         }
 
         // Restart the introduction through the replay action.
