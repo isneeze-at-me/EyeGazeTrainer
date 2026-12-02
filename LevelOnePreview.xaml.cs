@@ -1410,7 +1410,6 @@ namespace EyeGazeApiViability
             RecommendedDwellText.Text = suggestion.DwellText;
             RecommendedSizeText.Text = suggestion.SizeText;
             RenderMinimumButtonSizeGraphic(suggestion);
-            RecommendedDwellEvidenceText.Text = suggestion.Evidence + (string.IsNullOrEmpty(suggestion.Trend) ? "" : "\n"+suggestion.Trend);
             // Overall is the existing persistent adaptive accuracy score.
             ReportOverallText.Text = gazeProfile.Acquisitions > 0
                 ? gazeProfile.AccuracyScore.ToString("0") + "%" : "NA";
@@ -1478,20 +1477,14 @@ namespace EyeGazeApiViability
             Canvas.SetLeft(origin,centerX-3.5);
             Canvas.SetTop(origin,centerY-3.5);
             MinimumButtonSizeGraphic.Children.Add(origin);
-            MinimumButtonPlotNote.Text = (points.Length == 0 ? "No measured dots yet" :
-                points.Length + " recent gaze samples") + " · Actual-size estimate (" +
-                (displayScale?.HasSavedAdjustment == true ? "Manual Calibration" : "Windows DPI") + ")";
-            if (suggestion.PlotN >= 30)
-                MinimumButtonPlotNote.Text += " · Recent 95% gaze diameter: " + suggestion.PlotDiameter95.ToString("0.0") + " mm";
-            if (suggestion.DisplaySize * scale > Math.Min(width, height) && suggestion.DisplaySize > 0)
-                MinimumButtonPlotNote.Text += " · Circle exceeds plot area; clipped, not scaled.";
-            MinimumButtonConfidenceText.Text = "Confidence: " + suggestion.Confidence + "  |  Coverage: " + suggestion.Coverage + "/35 regions";
-            MinimumButtonTrendText.Text = string.IsNullOrEmpty(suggestion.Trend) ? "No previous estimate" : suggestion.Trend;
-            MinimumButtonCaption.Text = suggestion.HasPair ?
-                "Cyan: recent gaze (dashed: 95% diameter) · Gold: smallest qualifying virtual button. Includes acquisition, dwell and regional reliability." :
-                suggestion.PendingCandidate ? "Dashed cyan: recent 95% gaze diameter. Dashed gold: provisional minimum virtual size awaiting confirmation." :
-                suggestion.DisplaySize > 0 ? "Dashed gold: preliminary diameter containing 95% of recent gaze samples. Not yet validated for dwell or all screen regions." :
-                "At least 30 measured gaze samples are needed for a preliminary size. Cyan dots show measured gaze; white marks the target center.";
+            // Keep the Overview concise; detailed evidence remains in the export.
+            MinimumButtonCaption.Text = suggestion.DisplaySize > 0
+                ? "Cyan: measured gaze · Gold: suggested button size" +
+                    (suggestion.HasPair ? "" : " (provisional)")
+                : "More practice needed to estimate button size.";
+            if (suggestion.DisplaySize > 0 && suggestion.DisplaySize * scale > Math.Min(width,height))
+                MinimumButtonCaption.Text += " · Actual-size circle clipped.";
+
         }
 
         // Both maps use the same screen coordinates and 7x5 region geometry.
