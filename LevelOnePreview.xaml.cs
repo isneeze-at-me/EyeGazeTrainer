@@ -115,10 +115,11 @@ namespace EyeGazeApiViability
             }
             internal void Begin()
             {
-                // Freeze a robust personal baseline for the session. Without
-                // enough history, collect silently instead of guessing ability.
-                centerLimit=offsets.Count>=10?Math.Max(.20,Percentile(offsets,.75)*1.25):double.PositiveInfinity;
-                jitterLimit=spreads.Count>=10?Math.Max(1,Percentile(spreads,.75)*1.25):double.PositiveInfinity;
+                // Personalize within sensible bounds: habitual edge hits
+                // must never redefine the edge as an acceptable center.
+                // Use conservative defaults before the personal history exists.
+                centerLimit=offsets.Count>=10?Math.Min(.50,Math.Max(.20,Percentile(offsets,.75)*1.25)):.50;
+                jitterLimit=spreads.Count>=10?Math.Min(5,Math.Max(1,Percentile(spreads,.75)*1.25)):5;
                 coached=0; lastCoach=lastPraise=-100; centerStreak=jitterStreak=0;
                 ResetHold();
             }
@@ -126,12 +127,15 @@ namespace EyeGazeApiViability
             { samples.Clear(); lastSample=default(DateTimeOffset); invalid=false; }
             internal void Observe(Point raw,DateTimeOffset now,bool inside)
             {
-                if(double.IsNaN(raw.X)||double.IsNaN(raw.Y)||double.IsInfinity(raw.X)||double.IsInfinity(raw.Y) ||
-                    (lastSample!=default(DateTimeOffset)&&(now-lastSample).TotalMilliseconds>300))
+                if(double.IsNaN(raw.X)||double.IsNaN(raw.Y)||double.IsInfinity(raw.X)||double.IsInfinity(raw.Y))
+                { samples.Clear(); invalid=true; lastSample=default(DateTimeOffset); return; }
+                if(lastSample!=default(DateTimeOffset)&&(now-lastSample).TotalMilliseconds>300)
                 { samples.Clear(); invalid=true; }
                 lastSample=now;
                 if(!inside) return; // retain the final inside window for cancellation drills
-                if(invalid) return;
+                // A fresh valid window can recover after a gap; never bridge
+                // interrupted samples or permanently silence the whole target.
+                if(invalid) { samples.Clear(); invalid=false; }
                 samples.Enqueue(new KeyValuePair<DateTimeOffset,Point>(now,raw));
                 while(samples.Count>120 || (now-samples.Peek().Key).TotalMilliseconds>300) samples.Dequeue();
             }
@@ -145,6 +149,9 @@ namespace EyeGazeApiViability
                 double offset=Math.Sqrt(dx*dx+dy*dy)/radius;
                 double jitter=Math.Sqrt(samples.Average(p=>(p.Value.X-x)*(p.Value.X-x)+(p.Value.Y-y)*(p.Value.Y-y)))/unitsPerMm;
                 if(offset>10 || jitter>100) { centerStreak=jitterStreak=0; return 0; }
+                // A pronounced edge hit warrants immediate guidance, while
+                // smaller deviations still need two consecutive observations.
+                bool obviousEdge=offset>=.75;
                 centerStreak=offset>centerLimit?centerStreak+1:0;
                 jitterStreak=jitter>jitterLimit?jitterStreak+1:0;
                 offsets.Add(offset); spreads.Add(jitter);
@@ -155,8 +162,9 @@ namespace EyeGazeApiViability
                     ApplicationData.Current.LocalSettings.Values[Key]=string.Join(";",offsets.Select((v,k)=>v.ToString("0.000",culture)+","+spreads[k].ToString("0.000",culture)));
                 } catch { }
                 if(coached>=2 || completedCount-lastCoach<6 || completedCount-lastPraise<3 ||
-                    (centerStreak<2 && jitterStreak<2)) return 0;
-                int kind=centerStreak>=2 && jitterStreak>=2 ? 3 : centerStreak>=2?1:2;
+                    (!obviousEdge && centerStreak<2 && jitterStreak<2)) return 0;
+                bool centerCue=obviousEdge||centerStreak>=2;
+                int kind=centerCue && jitterStreak>=2 ? 3 : centerCue?1:2;
                 return kind;
             }
             internal void MarkCoach(int count)
