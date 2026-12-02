@@ -91,6 +91,9 @@ namespace EyeGazeApiViability
             var instructionsStack = new StackPanel { Width = 1100, Spacing = 22 };
             instructionsStack.Children.Add(levelTwoHeading);
             instructionsStack.Children.Add(levelTwoWords);
+            var twoExampleHost = new Canvas { Width=440,Height=200,HorizontalAlignment=HorizontalAlignment.Center,Visibility=Visibility.Collapsed,IsHitTestVisible=false };
+            instructionsStack.Children.Add(twoExampleHost);
+            twoExample = new InstructionAnimation(twoExampleHost);
             BuildShuffleInstructionDemo();
             instructionsStack.Children.Add(shuffleDemoPanel);
             levelTwoInstructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
@@ -236,11 +239,13 @@ namespace EyeGazeApiViability
             SetLevelTwoBackPosition(false);
             const string overview = "Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.";
             ShowLevelTwoInstructions("LEVEL 2 — DWELL CONTROL", overview);
+            twoExample.Start(InstructionAnimation.Mode.Repeat);
             NarrateSkippableInstruction(overview, AppScreen.LevelTwo, levelTwoBack, BeginDwellStage, 20000);
         }
         private void StopLevelTwo()
         {
             if (levelTwoTimer != null) levelTwoTimer.Stop();
+            twoExample?.Stop();
             StopShuffleInstructionDemo();
             dwellReady = false; mouseInside = false; shuffleSuccessPending = shuffleMistakePending = false; puckStart = dwellNextAt = default(DateTimeOffset);
             dwellTargetMeasurement.CancelHold();
@@ -269,6 +274,7 @@ namespace EyeGazeApiViability
         private void ShowLevelTwoInstructions(string title, string words)
         {
             StopShuffleInstructionDemo();
+            twoExample?.Stop();
             HideSessionProgress();
             SetLevelTwoBackPosition(false);
             levelTwoHeading.Text = title;
@@ -301,10 +307,12 @@ namespace EyeGazeApiViability
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
             ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
             if (dwellStage == 3) StartShuffleInstructionDemo();
+            else twoExample.Start(dwellStage == 0 ? InstructionAnimation.Mode.Hold : dwellStage == 1 ? InstructionAnimation.Mode.Cancel : InstructionAnimation.Mode.Repeat);
             levelTwoStatus.Text = "";
             NarrateSkippableInstruction(prompts[dwellStage], AppScreen.LevelTwo, levelTwoBack, () =>
             {
                 StopShuffleInstructionDemo();
+                twoExample.Stop();
                 levelTwoInstructionsView.Visibility = Visibility.Collapsed;
                 PlayPracticeStart();
                 if (dwellStage == 3)

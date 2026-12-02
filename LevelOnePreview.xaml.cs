@@ -1228,8 +1228,14 @@ namespace EyeGazeApiViability
         }
 
         // Switch the visible training screen and reset navigation and dwell state.
+        private InstructionAnimation lessonExample, zeroExample, twoExample;
+        private void StopInstructionExamples()
+        {
+            lessonExample?.Stop(); zeroExample?.Stop(); twoExample?.Stop();
+        }
         private void ShowScreen(AppScreen screen)
         {
+            StopInstructionExamples();
             ClearInstructionSkip();
             practiceStartSound.Stop();
             completionSound.Stop();
@@ -2157,12 +2163,16 @@ namespace EyeGazeApiViability
             const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
+            if (lessonExample == null) lessonExample = new InstructionAnimation(LessonInstructionExample);
+            lessonExample.Start(InstructionAnimation.Mode.Target);
             NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>
             {
                 LessonIntroHeading.Text = "TARGET PRACTICE";
                 LessonIntroWords.Text = practice;
+                lessonExample.Start(InstructionAnimation.Mode.Target);
                 NarrateSkippableInstruction(practice, AppScreen.Lesson, LessonBackButton, () =>
                 {
+                    lessonExample.Stop();
                     lessonIntroActive = false;
                     LessonIntroOverlay.Visibility = Visibility.Collapsed;
                     LessonBackButton.Visibility = Visibility.Visible;
@@ -3256,6 +3266,7 @@ namespace EyeGazeApiViability
         {
             if (exitRequested || stopping) return;
             exitRequested = true;
+            StopInstructionExamples();
             ClearInstructionSkip();
             virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();

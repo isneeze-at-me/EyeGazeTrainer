@@ -41,3 +41,6 @@ Level 1 target practice now requires 500 ms of uninterrupted dwell. The radial i
 
 ## Instruction wording cleanup
 Remove user-facing explanations of deferred failed-target retries from Level 1 and Level 2 practice narration and text. Retry behavior, diagnostics, and progress remain unchanged.
+
+## Shared animated instruction examples
+Add reusable noninteractive InstructionAnimation control to Level 0 discovery, vertical, horizontal, both diagonals, circles, pursuit and Home instruction pages; Level 1 overview and target practice; Level 2 overview and all three practice instructions. The existing Shuffleboard demonstration remains; Fun Facts has no example. Uses a white/blue eyeball, cyan guides, actual target styling and shared radial wheel. Timings match target holds (500, 2000, 1500, 1000 ms) and Home's standard 1500 ms dwell. Session 3 demonstrates partial dwell, silent release, return and full dwell. Animations loop only during instruction display, use separate visual-only timers and stop on practice start, Skip, navigation and exit. Level 0 retains automatic guided navigation rather than introducing an untaught Skip skill. No gameplay, scoring or diagnostic input generated. Windows layout/animation testing pending.

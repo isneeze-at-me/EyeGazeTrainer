@@ -184,6 +184,7 @@
           <TextBlock x:Name="LevelZeroInstructionText" Text=""
                      Foreground="#69E6FF" FontFamily="Comic Sans MS" FontSize="42" FontWeight="Bold"
                      TextWrapping="Wrap" TextAlignment="Center"/>
+          <Canvas x:Name="LevelZeroInstructionExample" Width="440" Height="200" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
           </StackPanel>
         </Viewbox>
       </Grid>
@@ -718,6 +719,7 @@
           <StackPanel Width="1100" Spacing="22">
             <TextBlock x:Name="LessonIntroHeading" Style="{StaticResource InstructionTitleStyle}"/>
             <TextBlock x:Name="LessonIntroWords" Style="{StaticResource InstructionBodyStyle}"/>
+            <Canvas x:Name="LessonInstructionExample" Width="440" Height="200" HorizontalAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
           </StackPanel>
         </Viewbox>
       </Grid>

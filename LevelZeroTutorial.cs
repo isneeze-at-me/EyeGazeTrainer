@@ -281,6 +281,11 @@ namespace EyeGazeApiViability
             HideSessionProgress();
             LevelZeroInstructionText.Text = words;
             LevelZeroInstructionPanel.Visibility = Visibility.Visible;
+            if (zeroExample == null) zeroExample = new InstructionAnimation(LevelZeroInstructionExample);
+            var mode = levelZeroStage == LevelZeroStage.Pursue ? InstructionAnimation.Mode.Pursuit :
+                levelZeroStage == LevelZeroStage.Continue ? InstructionAnimation.Mode.Home :
+                (InstructionAnimation.Mode)(int)movementStep;
+            zeroExample.Start(mode);
             // The guidance is a replacement for the movement drawing,
             // never an overlay drawn over the guide while instructions play.
             LevelZeroMovementGuide.Visibility = Visibility.Collapsed;
@@ -289,6 +294,7 @@ namespace EyeGazeApiViability
         // Remove instruction text when the activity begins.
         private void HideLevelZeroInstructionText()
         {
+            zeroExample?.Stop();
             LevelZeroInstructionPanel.Visibility = Visibility.Collapsed;
             LevelZeroInstructionText.Text = "";
         }

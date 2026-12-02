@@ -64,6 +64,7 @@
       <DependentUpon>LevelOnePreview.xaml</DependentUpon>
     </Compile>
     <Compile Include="SharedButtonDwellWheel.cs" />
+    <Compile Include="InstructionAnimation.cs" />
     <Compile Include="ButtonSelectionSound.cs" />
     <Content Include="Assets\ButtonSelect.mp3" />
     <Content Include="Assets\PracticeSuccess.mp3" />
