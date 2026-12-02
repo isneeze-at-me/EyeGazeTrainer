@@ -9,7 +9,7 @@ namespace EyeGazeApiViability
         private const string Prefix = "LevelTwo.Dwell.V1.";
         // Metric 1 changed definition. Preserve old data without mixing it
         // with acquisition-to-stability observations.
-        private const string AcquisitionPrefix = "LevelTwo.Dwell.Acquisition.V2.";
+        private const string AcquisitionPrefix = "LevelTwo.Dwell.Acquisition.V3.";
         private static string Key(string kind,int metric)
         { return (metric==1 ? AcquisitionPrefix : Prefix)+kind+metric; }
         private readonly double[] numerator = new double[6], denominator = new double[6];

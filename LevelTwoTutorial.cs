@@ -57,7 +57,7 @@ namespace EyeGazeApiViability
         private sealed class DwellAcquisitionMeasurement
         {
             private const double StableMilliseconds = 150;
-            private const double StableRadiusMm = 2;
+            private const double StableRadiusMm = 8;
             private const double MaximumGapMilliseconds = 300;
             private DateTimeOffset entered, stableStart, last;
             private Point anchor;
