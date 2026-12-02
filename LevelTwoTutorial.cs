@@ -22,7 +22,7 @@ namespace EyeGazeApiViability
         private StackPanel shuffleDemoPanel;
         private SharedButtonDwellWheel shuffleDemoWheel;
         private TextBlock shuffleDemoCaption;
-        private Ellipse shuffleDemoGaze;
+        private Canvas shuffleDemoEye;
         private DateTimeOffset shuffleDemoStarted;
         private const double ShuffleDemoMarker = .60;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
@@ -137,11 +137,21 @@ namespace EyeGazeApiViability
             shuffleDemoWheel = new SharedButtonDwellWheel(canvas);
             shuffleDemoWheel.SetVisualScale((216-24)/76.0);
             shuffleDemoWheel.SetReleaseMarker(ShuffleDemoMarker);
-            shuffleDemoGaze = new Ellipse { Width = 14, Height = 14, Fill = DwellBrush(Colors.Cyan),
-                Stroke = DwellBrush(Colors.White), StrokeThickness = 2, IsHitTestVisible = false };
-            Canvas.SetZIndex(shuffleDemoGaze, 101);
-            canvas.Children.Add(shuffleDemoGaze);
-            Canvas.SetTop(shuffleDemoGaze, 113);
+            // A high-contrast eyeball replaces the abstract gaze dot.
+            shuffleDemoEye = new Canvas { Width = 36, Height = 24, IsHitTestVisible = false };
+            var eyeWhite = new Ellipse { Width = 36, Height = 24, Fill = DwellBrush(Colors.White),
+                Stroke = DwellBrush(Colors.Black), StrokeThickness = 1.5 };
+            var iris = new Ellipse { Width = 16, Height = 16, Fill = DwellBrush(Colors.DodgerBlue),
+                Stroke = DwellBrush(Color.FromArgb(255,13,37,59)), StrokeThickness = 1 };
+            var pupil = new Ellipse { Width = 8, Height = 8, Fill = DwellBrush(Colors.Black) };
+            var highlight = new Ellipse { Width = 3, Height = 3, Fill = DwellBrush(Colors.White) };
+            shuffleDemoEye.Children.Add(eyeWhite);
+            Canvas.SetLeft(iris, 10); Canvas.SetTop(iris, 4); shuffleDemoEye.Children.Add(iris);
+            Canvas.SetLeft(pupil, 14); Canvas.SetTop(pupil, 8); shuffleDemoEye.Children.Add(pupil);
+            Canvas.SetLeft(highlight, 15); Canvas.SetTop(highlight, 8); shuffleDemoEye.Children.Add(highlight);
+            Canvas.SetZIndex(shuffleDemoEye, 101);
+            canvas.Children.Add(shuffleDemoEye);
+            Canvas.SetTop(shuffleDemoEye, 108);
             shuffleDemoPanel.Children.Add(canvas);
             shuffleDemoCaption = DwellText(27, Colors.White);
             shuffleDemoPanel.Children.Add(shuffleDemoCaption);
@@ -172,7 +182,7 @@ namespace EyeGazeApiViability
             double phase = Math.Min(t,releaseAt);
             double power = phase<=3000 ? phase/3000 : (6000-phase)/3000;
             shuffleDemoWheel.PresentAt(new Point(175,120), power);
-            Canvas.SetLeft(shuffleDemoGaze, (released ? 310 : 175)-7);
+            Canvas.SetLeft(shuffleDemoEye, (released ? 310 : 175)-18);
             string caption = released ? "LOOK AWAY — PUCK RELEASED!" :
                 falling && t>=3000 ? "KEEP LOOKING — RING EMPTYING" : "LOOK AT SHOOT — RING FILLING";
             if (shuffleDemoCaption.Text != caption) shuffleDemoCaption.Text = caption;
