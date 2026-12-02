@@ -48,6 +48,9 @@ namespace EyeGazeApiViability
         private const int RepeatReturnStableMilliseconds = 150;
         private DateTimeOffset repeatReturnInside;
         private double releasePower, puckEnd;
+        private const double ShuffleBoardWidth = 300, ShuffleBoardLength = 720;
+        private const double ShufflePuckStart = 680;
+        private const double ShuffleShootDiameter = 300;
         private bool shuffleSuccessPending, shuffleMistakePending;
         private Point dwellCenter;
         private bool dwellMeasured { get { return live && !mouseOnlyFallback; } }
@@ -85,17 +88,17 @@ namespace EyeGazeApiViability
             levelTwoField.Children.Add(levelTwoBullseye);
             levelTwoPower = DwellText(15, Colors.White);
             levelTwoField.Children.Add(levelTwoPower);
-            shuffleTable = new Canvas { Width = 300, Height = 290, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            shuffleTable = new Canvas { Width = ShuffleBoardWidth, Height = ShuffleBoardLength, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
             levelTwoField.Children.Insert(0, shuffleTable);
-            var board = new Rectangle { Width = 300, Height = 290, Fill = DwellBrush(Color.FromArgb(255,207,171,112)),
+            var board = new Rectangle { Width = ShuffleBoardWidth, Height = ShuffleBoardLength, Fill = DwellBrush(Color.FromArgb(255,207,171,112)),
                 Stroke = DwellBrush(Color.FromArgb(255,99,62,33)), StrokeThickness = 8 };
             shuffleTable.Children.Add(board);
             for (int i = 0; i < 3; i++)
             {
-                var line = new Line { X1 = 9, X2 = 291, Y1 = 40 + i*30, Y2 = 40 + i*30, Stroke = DwellBrush(Colors.SaddleBrown), StrokeThickness = 2 };
+                var line = new Line { X1 = 9, X2 = 291, Y1 = 80 + i*60, Y2 = 80 + i*60, Stroke = DwellBrush(Colors.SaddleBrown), StrokeThickness = 2 };
                 shuffleTable.Children.Add(line);
                 var label = DwellText(17, Colors.Black); label.Text = (3-i).ToString();
-                Canvas.SetLeft(label, 22); Canvas.SetTop(label, 16+i*30); shuffleTable.Children.Add(label);
+                Canvas.SetLeft(label, 22); Canvas.SetTop(label, 35+i*60); shuffleTable.Children.Add(label);
             }
             shufflePuck = new Ellipse { Width = 28, Height = 28, Fill = DwellBrush(Colors.DodgerBlue), Stroke = DwellBrush(Colors.White), StrokeThickness = 2 };
             Canvas.SetLeft(shufflePuck, 136); shuffleTable.Children.Add(shufflePuck);
@@ -141,7 +144,7 @@ namespace EyeGazeApiViability
             dwellReady = false; mouseInside = false; shuffleSuccessPending = shuffleMistakePending = false; puckStart = dwellNextAt = default(DateTimeOffset);
             dwellTargetMeasurement.CancelHold();
             ResetLevelTwoHold();
-            if (targetDwellWheel != null) targetDwellWheel.SetReleaseMarker(null);
+            if (targetDwellWheel != null) { targetDwellWheel.SetReleaseMarker(null); targetDwellWheel.SetVisualScale(1); }
             if (currentScreen == AppScreen.LevelTwo) StopLessonNarration();
         }
         private void ResetLevelTwoHold()
@@ -215,10 +218,15 @@ namespace EyeGazeApiViability
             if (w < 240 || h < 240) return;
             if (dwellStage == 3)
             {
-                double scale = Math.Min(1, Math.Max(.35,(h-215)/290));
+                // Two columns: long vertical board on the left, large Shoot
+                // control on the right. Reserve the top for Back and score.
+                double top = 112, availableHeight = Math.Max(1,h-top-24);
+                double scale = Math.Min(availableHeight/ShuffleBoardLength, (w*.46-24)/ShuffleBoardWidth);
+                scale = Math.Max(.05,scale);
                 shuffleTable.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
-                Canvas.SetLeft(shuffleTable, (w-300*scale)/2); Canvas.SetTop(shuffleTable, 75);
-                dwellCenter = new Point(w/2, h-75);
+                Canvas.SetLeft(shuffleTable, w*.25-ShuffleBoardWidth*scale/2);
+                Canvas.SetTop(shuffleTable, top+(availableHeight-ShuffleBoardLength*scale)/2);
+                dwellCenter = new Point(w*.75, top+availableHeight/2);
             }
             else if (dwellStage == 0 && dwellCell >= 0)
             {
@@ -229,7 +237,7 @@ namespace EyeGazeApiViability
             }
             else dwellCenter = new Point(Clamp(dwellCenter.X, 90, w-90), Clamp(dwellCenter.Y, 145, h-85));
             // Nominal 160 DIP; fit inside each grid cell on smaller displays.
-            double size = dwellStage == 3 ? 64 : dwellStage == 0 ?
+            double size = dwellStage == 3 ? Math.Min(ShuffleShootDiameter, Math.Min(w*.44-30,h-166)) : dwellStage == 0 ?
                 Math.Min(160, Math.Min(w/SpatialAccuracyMap.Columns, h/SpatialAccuracyMap.Rows)-12) :
                 dwellStage == 2 ? Math.Min(LevelTwoRepeatDiameter, Math.Min(w-24, h-158)) : 112;
             size = Math.Max(24, size);
@@ -245,8 +253,12 @@ namespace EyeGazeApiViability
             levelTwoTarget.Width = levelTwoTarget.Height = size;
             Canvas.SetLeft(levelTwoTarget, dwellCenter.X-size/2); Canvas.SetTop(levelTwoTarget, dwellCenter.Y-size/2);
             Canvas.SetLeft(levelTwoBullseye, dwellCenter.X-7); Canvas.SetTop(levelTwoBullseye, dwellCenter.Y-7);
-            levelTwoPower.Width = size; Canvas.SetLeft(levelTwoPower, dwellCenter.X-size/2);
-            Canvas.SetTop(levelTwoPower, dwellCenter.Y-10);
+            levelTwoPower.Width = size;
+            levelTwoPower.FontSize = dwellStage == 3 ? Math.Max(16,Math.Min(38,size*.15)) : 15;
+            Canvas.SetLeft(levelTwoPower, dwellCenter.X-size/2);
+            Canvas.SetTop(levelTwoPower, dwellCenter.Y-levelTwoPower.FontSize*.65);
+            if (dwellStage == 3 && dwellReady && levelTwoTarget.Visibility == Visibility.Visible)
+                targetDwellWheel.SetVisualScale(Math.Max(.5,(size-24)/76));
             gazeButtonBounds.Clear();
         }
         // Moving a control invalidates an in-progress gaze selection, even when its size is unchanged.
@@ -291,7 +303,7 @@ namespace EyeGazeApiViability
                 int previous = shuffleMarker;
                 do { shuffleMarker = placementRandom.Next(25,86); } while (shuffleMarker == previous);
                 targetDwellWheel.SetReleaseMarker(shuffleMarker/100.0);
-                Canvas.SetTop(shufflePuck, 250);
+                Canvas.SetTop(shufflePuck, ShufflePuckStart);
                 levelTwoPower.Text = "SHOOT";
             }
             LayoutLevelTwo();
@@ -324,6 +336,7 @@ namespace EyeGazeApiViability
         private void DrawDwellRing(double progress)
         {
             Point center = levelTwoField.TransformToVisual(CursorOverlay).TransformPoint(dwellCenter);
+            targetDwellWheel.SetVisualScale(dwellStage == 3 ? Math.Max(.5,(levelTwoTarget.Width-24)/76) : 1);
             targetDwellWheel.PresentAt(center, progress);
         }
         private void ProcessLevelTwoSample(Point filtered, Point raw, DateTimeOffset now)
@@ -561,7 +574,7 @@ namespace EyeGazeApiViability
             shuffleScore += points;
             shuffleSuccessPending = points > 0;
             shuffleMistakePending = points == 0;
-            puckEnd = error > 12 ? -35 : points == 3 ? 22 : points == 2 ? 52 : points == 1 ? 82 : 145;
+            puckEnd = error > 12 ? -35 : points == 3 ? 30 : points == 2 ? 90 : points == 1 ? 150 : 285;
             puckStart = now; dwellReady = false; ResetLevelTwoHold();
             levelTwoTarget.Visibility = Visibility.Collapsed; levelTwoPower.Text = "";
             levelTwoStatus.Text = (points == 3 ? "Perfect!" : points == 2 ? "Great!" : points == 1 ? "Good!" : error > 0 ? "Too far" : "Too short") +
@@ -574,7 +587,7 @@ namespace EyeGazeApiViability
             if (puckStart != default(DateTimeOffset))
             {
                 double t = Math.Min(1,(now-puckStart).TotalMilliseconds/1400);
-                Canvas.SetTop(shufflePuck, 250+(puckEnd-250)*(1-Math.Pow(1-t,2)));
+                Canvas.SetTop(shufflePuck, ShufflePuckStart+(puckEnd-ShufflePuckStart)*(1-Math.Pow(1-t,2)));
                 if (t < 1) return;
                 if (shuffleSuccessPending) { shuffleSuccessPending = false; PlayPracticeSuccess(); }
                 if (shuffleMistakePending) { shuffleMistakePending = false; PlayPracticeMistake(); }
@@ -588,6 +601,7 @@ namespace EyeGazeApiViability
                 shuffleTable.Visibility = Visibility.Collapsed;
                 ShowLevelTwoInstructions("ROUND COMPLETE", "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best);
                 targetDwellWheel.SetReleaseMarker(null);
+                targetDwellWheel.SetVisualScale(1);
                 return;
             }
             if (dwellNextAt != default(DateTimeOffset) && now >= dwellNextAt)

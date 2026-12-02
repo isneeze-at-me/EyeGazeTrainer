@@ -32,3 +32,6 @@ Session 3 now requires a partial 1000 ms dwell (at least 150 ms intentional entr
 
 ## Shared Back corner avoidance
 All three Level 2 practice sessions use actual target diameter, assisted hitbox radius, dwell-wheel clearance and Back dimensions to detect upper-left overlap. Move Back to upper-right only when needed, returning upper-left otherwise. Instruction and shuffleboard screens retain upper-left. Existing bounds invalidation and gaze rearm on relocation are preserved. Windows visual/gaze verification pending.
+
+## Shuffleboard layout revision
+Board length increases from 290 to 720 DIP in its native geometry (300 DIP width); scales uniformly to fit the left column and available height below Back/score. Shoot is centered in the right column and grows from 64 to up to 300 DIP with a proportionally enlarged label and shared radial wheel/marker. Wheel scale resets on leaving or completing the game. Puck starting point, scoring zone lines and landing positions match the longer board; original release timing, points, shot count and animation duration are unchanged. Windows layout and gaze verification pending.
