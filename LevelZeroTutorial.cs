@@ -177,6 +177,9 @@ namespace EyeGazeApiViability
             LevelZeroPursuitCenter.Visibility = Visibility.Collapsed;
             LevelZeroContinueButton.Visibility = Visibility.Collapsed;
             ShowScreen(AppScreen.LevelZero);
+            LevelZeroBackButton.HorizontalAlignment = HorizontalAlignment.Left;
+            LevelZeroBackButton.Margin = new Thickness(20,16,0,0);
+            LevelZeroBackButton.Visibility = Visibility.Visible;
             UpdateLevelZeroMovementGuide();
             // Coaching continues even when the learner is not moving gaze.
             levelZeroCoachTimer = new DispatcherTimer
@@ -194,6 +197,7 @@ namespace EyeGazeApiViability
         // Stop introduction playback, rendering, timers and interaction state.
         private void StopLevelZero()
         {
+            LevelZeroBackButton.Visibility = Visibility.Collapsed;
             StopLevelZeroCompletionTimer();
             LevelZeroCompletionPanel.Visibility = Visibility.Collapsed;
             HideLevelZeroInstructionText();
@@ -1198,6 +1202,16 @@ namespace EyeGazeApiViability
                 Math.Min(w - LevelZeroPursuitRadius, x));
             y = Math.Max(LevelZeroPursuitRadius,
                 Math.Min(h - LevelZeroPursuitRadius, y));
+            // Avoid the fixed Back hitbox during pursuit, with enough room
+            // for the entire target and a margin. Do not move Back under gaze.
+            if (LevelZeroBackButton.Visibility == Visibility.Visible &&
+                LevelZeroBackButton.HorizontalAlignment == HorizontalAlignment.Left)
+            {
+                double backRight = 20+Math.Max(155,LevelZeroBackButton.ActualWidth)+12;
+                double backBottom = 16+Math.Max(86,LevelZeroBackButton.ActualHeight)+12;
+                if (x-LevelZeroPursuitRadius < backRight && y-LevelZeroPursuitRadius < backBottom)
+                    y = Math.Min(h-LevelZeroPursuitRadius,backBottom+LevelZeroPursuitRadius);
+            }
             // Avoid four XAML layout-property writes for subpixel motion.
             // Keep gaze collision/diagnostic math independent of this visual.
             if (Math.Abs(x - levelZeroLastRenderedTarget.X) < 0.35 &&
@@ -1478,6 +1492,11 @@ namespace EyeGazeApiViability
                 }
             LevelZeroContinueButton.Margin =
                 new Thickness(bestX, bestY, 0, 0);
+            // Put Back on the opposite side from Home to prevent overlapping hitboxes.
+            bool homeOnLeft = bestX+buttonW/2 < w/2;
+            LevelZeroBackButton.HorizontalAlignment = homeOnLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            LevelZeroBackButton.Margin = homeOnLeft ? new Thickness(0,16,20,0) : new Thickness(20,16,0,0);
+            gazeButtonBounds.Remove(LevelZeroBackButton);
             levelZeroButtonExplanationPending = false;
             levelZeroStageStarted = DateTimeOffset.UtcNow;
             levelZeroStageWaitingForInstructions = false;
@@ -1491,6 +1510,14 @@ namespace EyeGazeApiViability
             lastActivatedGazePosition = gaze;
             LevelZeroContinueButton.Visibility = Visibility.Visible;
             PlayPracticeStart();
+        }
+
+        // Back is available even before the introductory dwell skill is taught.
+        // It is optional and never completes the introduction or advances a step.
+        private void OnLevelZeroBack(object sender, RoutedEventArgs e)
+        {
+            if (currentScreen != AppScreen.LevelZero || stopping || exitRequested) return;
+            OnBackToLevels(LevelZeroBackButton, e);
         }
 
         // Restart the introduction through the replay action.
@@ -1530,6 +1557,7 @@ namespace EyeGazeApiViability
             // There is no additional button or caregiver action.
             // Persist immediately, before narration or any exit can intervene.
             MarkLevelZeroCompleted();
+            LevelZeroBackButton.Visibility = Visibility.Collapsed;
             LevelZeroContinueButton.Visibility = Visibility.Collapsed;
             buttonDwellWheel.Hide();
             gazeControlTarget = null;

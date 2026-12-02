@@ -221,6 +221,12 @@
           </StackPanel>
         </Viewbox>
       </Grid>
+      <Button x:Name="LevelZeroBackButton" Content="BACK"
+              Style="{StaticResource DangerGazeButton}" MinWidth="155" MinHeight="86"
+              FontSize="22" FontWeight="Bold" Padding="16,12,16,12"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,16,0,0"
+              Visibility="Collapsed" AutomationProperties.Name="Back to Level Menu"
+              Click="OnLevelZeroBack"/>
       <!-- Speech plays through a nonvisual Windows MediaPlayer instance. -->
     </Grid>
 

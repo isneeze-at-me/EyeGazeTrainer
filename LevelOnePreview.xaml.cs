@@ -269,6 +269,7 @@ namespace EyeGazeApiViability
         private Button[] bonusBackOnlyButtons;
         private readonly Button[] noGazeButtons = new Button[0];
         private Button[] levelZeroContinueButtons;
+        private Button[] levelZeroBackButtons;
         private Button[] displayButtons;
         private Button[] allLevelButtons;
         private DateTimeOffset gazeControlEnteredAt;
@@ -372,7 +373,8 @@ namespace EyeGazeApiViability
                 LevelTwoButton, LevelThreeButton, LevelFourButton, LevelFiveButton,
                 LevelSixButton, LevelsBackButton };
             lessonButtons = new[] { LessonBackButton };
-            levelZeroContinueButtons = new[] { LevelZeroContinueButton };
+            levelZeroContinueButtons = new[] { LevelZeroContinueButton, LevelZeroBackButton };
+            levelZeroBackButtons = new[] { LevelZeroBackButton };
             bonusButtons = new[] { BonusBackButton, BonusTrueButton, BonusFalseButton };
             bonusBackOnlyButtons = new[] { BonusBackButton };
             displayButtons = new[] { ShorterButton, LongerButton, SettingsExitButton };
@@ -1119,6 +1121,8 @@ namespace EyeGazeApiViability
                 OnExportTherapistReport(null, null);
             else if (target == LevelZeroContinueButton)
                 OnLevelZeroContinue(null, null);
+            else if (target == LevelZeroBackButton)
+                OnLevelZeroBack(null, null);
             else if (target == directionalDetailsButton)
                 OnDirectionalDetailsClicked(null, null);
             else if (target == SkillsIntroButton || target == SkillsTargetsButton ||
@@ -1168,7 +1172,7 @@ namespace EyeGazeApiViability
                 case AppScreen.Settings: return displayButtons;
                 case AppScreen.LevelZero:
                     return levelZeroStage == LevelZeroStage.Continue
-                        ? levelZeroContinueButtons : noGazeButtons;
+                        ? levelZeroContinueButtons : levelZeroBackButtons;
                 case AppScreen.Diagnostics:
                     return selectedDiagnosticsTab == DiagnosticsTab.Skills
                         ? diagnosticsSkillsButtons :
@@ -1196,7 +1200,7 @@ namespace EyeGazeApiViability
                 // For the safety-critical Exit button, accept the same
                 // adaptive hit region under raw gaze as well. This prevents
                 // smoothing from delaying access when attention shifts to Exit.
-                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton) &&
+                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton || button == LevelZeroBackButton) &&
                     InsideButton(button, rawPoint))
                     return button;
             }
@@ -1211,7 +1215,7 @@ namespace EyeGazeApiViability
                 button.ActualWidth <= 0 || button.ActualHeight <= 0) return false;
 
             Rect bounds;
-            if (button == levelTwoBack || button == LessonBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
+            if (button == levelTwoBack || button == LessonBackButton || button == LevelZeroBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
                 bounds.Width != button.ActualWidth ||
                 bounds.Height != button.ActualHeight)
             {
