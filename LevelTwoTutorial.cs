@@ -54,7 +54,7 @@ namespace EyeGazeApiViability
         private const int RepeatReturnStableMilliseconds = 150;
         private DateTimeOffset repeatReturnInside;
         private double releasePower, puckEnd;
-        private bool shuffleRebound;
+        private bool shuffleRebound, shuffleImpactPlayed;
         private const double ShuffleBackWall = 8;
         private const double ShufflePuckDiameter = 28;
         private const double ShuffleZoneHeight = 60;
@@ -687,7 +687,9 @@ namespace EyeGazeApiViability
         }
         private void ShootShufflePuck(DateTimeOffset now)
         {
-            selectionSound.Play();
+            // Dedicated launch cue replaces the standard selection click.
+            shuffleImpactSound.Play();
+            shuffleImpactPlayed = false;
             double error = releasePower-shuffleMarker;
             double restingCenter = ShuffleRestingCenter(releasePower,out shuffleRebound);
             puckEnd = restingCenter-ShufflePuckDiameter/2;
@@ -719,6 +721,11 @@ namespace EyeGazeApiViability
                 double elapsed = Math.Max(0,(now-puckStart).TotalMilliseconds);
                 double travelDuration = shuffleRebound ? ShuffleImpactMilliseconds+ShuffleReboundMilliseconds : 1400;
                 double position;
+                if (shuffleRebound && !shuffleImpactPlayed && elapsed >= ShuffleImpactMilliseconds)
+                {
+                    shuffleImpactPlayed = true;
+                    shuffleImpactSound.Play();
+                }
                 if (shuffleRebound && elapsed < ShuffleImpactMilliseconds)
                 {
                     double t = elapsed/ShuffleImpactMilliseconds;

@@ -288,6 +288,7 @@ namespace EyeGazeApiViability
         private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
         private readonly ButtonSelectionSound practiceStartSound = new ButtonSelectionSound("PracticeStart.mp3");
         private readonly ButtonSelectionSound completionSound = new ButtonSelectionSound("PracticeComplete.mp3");
+        private readonly ButtonSelectionSound shuffleImpactSound = new ButtonSelectionSound("ShuffleImpact.mp3");
         // Future lessons and games call once at their actual completion, not on Back or an abandoned round.
         private void PlayPracticeCompletion()
         {
@@ -335,7 +336,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose(); shuffleImpactSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -404,6 +405,7 @@ namespace EyeGazeApiViability
             mistakeSound.Prepare();
             practiceStartSound.Prepare();
             completionSound.Prepare();
+            shuffleImpactSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -1231,6 +1233,7 @@ namespace EyeGazeApiViability
             ClearInstructionSkip();
             practiceStartSound.Stop();
             completionSound.Stop();
+            shuffleImpactSound.Stop();
             RegisterButtonSounds(RootLayout);
             virtualButtonHold = virtualTargetHold = null;
             virtualGaze.Flush();
