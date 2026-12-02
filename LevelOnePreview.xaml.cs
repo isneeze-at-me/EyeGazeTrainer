@@ -981,7 +981,7 @@ namespace EyeGazeApiViability
                 RecordInterruptedTargetDwell(DateTimeOffset.UtcNow, false);
                 HideTargetDwellVisual();
                 buttonDwellWheel.Hide();
-                if (currentScreen == AppScreen.LevelTwo) { if (dwellStage == 0) dwellTrialGap = true; ResetLevelTwoHold(); }
+                if (currentScreen == AppScreen.LevelTwo) InterruptLevelTwoTracking();
                 ProcessGazeControl(p, p);
                 e.Handled = true;
                 return;

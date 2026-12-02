@@ -41,6 +41,8 @@ namespace EyeGazeApiViability
         private DateTimeOffset dwellStart, dwellFirst, dwellLast, dwellOutside, puckStart;
         private DateTimeOffset dwellRearmOutside;
         private bool dwellRepeatReleasePending;
+        private const int RepeatReturnStableMilliseconds = 150;
+        private DateTimeOffset repeatReturnInside;
         private double releasePower, puckEnd;
         private bool shuffleSuccessPending, shuffleMistakePending;
         private Point dwellCenter;
@@ -141,10 +143,19 @@ namespace EyeGazeApiViability
         private void ResetLevelTwoHold()
         {
             virtualTargetHold = null;
-            dwellStart = dwellOutside = dwellLast = dwellRearmOutside = default(DateTimeOffset);
+            dwellStart = dwellOutside = dwellLast = dwellRearmOutside = repeatReturnInside = default(DateTimeOffset);
             dwellRepeatReleasePending = false;
             dwellTargetMeasurement.CancelHold();
             if (targetDwellWheel != null) targetDwellWheel.Hide();
+        }
+        private void InterruptLevelTwoTracking()
+        {
+            bool requiredRelease = dwellRepeatReleasePending;
+            if (dwellStage == 0) dwellTrialGap = true;
+            ResetLevelTwoHold();
+            dwellFirst = default(DateTimeOffset);
+            dwellNeedsAway = true;
+            dwellRepeatReleasePending = requiredRelease;
         }
         private void ShowLevelTwoInstructions(string title, string words)
         {
@@ -166,8 +177,8 @@ namespace EyeGazeApiViability
             // Each practice starts with its learning purpose and specific action.
             string[] prompts = {
                 "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
-                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes.",
-                "This practice teaches you to release and select the same button again without accidental repeat selections. Look at the center of the circle for one second until it is selected, look away, then return to select it again. Select each circle three times.",
+                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, look away and try the same circle again.",
+                "This practice teaches you to release and select the same button again without accidental repeat selections. Look at the center of the circle for one second until it is selected, look away, then return to select it again. Select each circle three times. If you look away too early, try again at the same circle.",
                 "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
             };
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
@@ -343,6 +354,16 @@ namespace EyeGazeApiViability
             if (inside)
             {
                 dwellOutside = default(DateTimeOffset);
+                // A brief pass back across the circle while looking away is
+                // not a new deliberate selection. Require stable re-entry
+                // before arming another repeat hold; credit that time to dwell.
+                if (dwellStage == 2 && dwellStart == default(DateTimeOffset))
+                {
+                    if (repeatReturnInside == default(DateTimeOffset)) repeatReturnInside = now;
+                    if ((now - repeatReturnInside).TotalMilliseconds < RepeatReturnStableMilliseconds) return;
+                    dwellStart = repeatReturnInside;
+                    if (dwellFirst == default(DateTimeOffset)) dwellFirst = dwellStart;
+                }
                 if (dwellStart == default(DateTimeOffset))
                 {
                     dwellStart = now;
@@ -363,7 +384,13 @@ namespace EyeGazeApiViability
                 {
                     PlayPracticeMistake();
                     if (dwellMeasured) { levelTwoStats.Add(3,0,1); levelTwoStats.Add(5,1,1); }
-                    AdvanceDwellTrial();
+                    // Failed cancellation: keep the current target and progress.
+                    // Require release before attempting cancellation again.
+                    ResetLevelTwoHold();
+                    dwellFirst = default(DateTimeOffset);
+                    dwellNeedsAway = true;
+                    dwellRepeatReleasePending = true;
+                    dwellLast = now;
                 }
                 else
                 {
@@ -385,7 +412,7 @@ namespace EyeGazeApiViability
                 }
                 return;
             }
-            if (dwellStart == default(DateTimeOffset)) return;
+            if (dwellStart == default(DateTimeOffset)) { repeatReturnInside = default(DateTimeOffset); return; }
             if (dwellOutside == default(DateTimeOffset)) dwellOutside = now;
             if ((now-dwellOutside).TotalMilliseconds < 120) return;
             double held = (dwellOutside-dwellStart).TotalMilliseconds;
@@ -405,9 +432,17 @@ namespace EyeGazeApiViability
             }
             else
             {
-                if (held >= 150) PlayPracticeMistake();
-                dwellRetry = true;
-                if (dwellMeasured) { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
+                // Repeat release is part of the exercise, not a failure sound.
+                // A genuinely interrupted new repeat hold is retried silently
+                // at the same location, preserving prior successful repeats.
+                // Session 1 retains its ordinary miss feedback.
+                if (dwellStage != 2 && held >= 150) PlayPracticeMistake();
+                if (dwellStage != 2 || held >= RepeatReturnStableMilliseconds)
+                {
+                    dwellRetry = true;
+                    if (dwellMeasured) { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
+                }
+                dwellFirst = default(DateTimeOffset);
             }
         }
         private void AdvanceDwellTrial()
