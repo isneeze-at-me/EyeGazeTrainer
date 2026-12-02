@@ -23,6 +23,8 @@ namespace EyeGazeApiViability
         private SharedButtonDwellWheel shuffleDemoWheel;
         private TextBlock shuffleDemoCaption;
         private Canvas shuffleDemoEye;
+        private Canvas shuffleDemoEyeLook;
+        private double shuffleDemoPreviousEyeX;
         private DateTimeOffset shuffleDemoStarted;
         private const double ShuffleDemoMarker = .60;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
@@ -176,9 +178,11 @@ namespace EyeGazeApiViability
             var pupil = new Ellipse { Width = 8, Height = 8, Fill = DwellBrush(Colors.Black) };
             var highlight = new Ellipse { Width = 3, Height = 3, Fill = DwellBrush(Colors.White) };
             shuffleDemoEye.Children.Add(eyeWhite);
-            Canvas.SetLeft(iris, 10); Canvas.SetTop(iris, 4); shuffleDemoEye.Children.Add(iris);
-            Canvas.SetLeft(pupil, 14); Canvas.SetTop(pupil, 8); shuffleDemoEye.Children.Add(pupil);
-            Canvas.SetLeft(highlight, 15); Canvas.SetTop(highlight, 8); shuffleDemoEye.Children.Add(highlight);
+            shuffleDemoEyeLook = new Canvas { Width=36, Height=24, IsHitTestVisible=false };
+            Canvas.SetLeft(iris, 10); Canvas.SetTop(iris, 4); shuffleDemoEyeLook.Children.Add(iris);
+            Canvas.SetLeft(pupil, 14); Canvas.SetTop(pupil, 8); shuffleDemoEyeLook.Children.Add(pupil);
+            Canvas.SetLeft(highlight, 15); Canvas.SetTop(highlight, 8); shuffleDemoEyeLook.Children.Add(highlight);
+            shuffleDemoEye.Children.Add(shuffleDemoEyeLook);
             Canvas.SetZIndex(shuffleDemoEye, 101);
             canvas.Children.Add(shuffleDemoEye);
             Canvas.SetTop(shuffleDemoEye, 108);
@@ -195,6 +199,7 @@ namespace EyeGazeApiViability
         private void StartShuffleInstructionDemo()
         {
             shuffleDemoStarted = DateTimeOffset.UtcNow;
+            shuffleDemoPreviousEyeX = 310;
             shuffleDemoPanel.Visibility = Visibility.Visible;
             UpdateShuffleInstructionDemo(shuffleDemoStarted);
         }
@@ -204,16 +209,21 @@ namespace EyeGazeApiViability
             // Alternate release on the rising and falling sides of the actual
             // three-second triangular power cycle. Release holds at the marker.
             double elapsed = Math.Max(0,(now-shuffleDemoStarted).TotalMilliseconds);
-            double cycle = elapsed % 10000;
-            bool falling = cycle >= 3800;
-            double t = falling ? cycle-3800 : cycle;
+            double cycle = elapsed % 11000;
+            bool falling = cycle >= 4300;
+            double local = falling ? cycle-4300 : cycle;
+            double t = Math.Max(0,local-500);
             double releaseAt = falling ? 6000-3000*ShuffleDemoMarker : 3000*ShuffleDemoMarker;
             bool released = t >= releaseAt;
             double phase = Math.Min(t,releaseAt);
             double power = phase<=3000 ? phase/3000 : (6000-phase)/3000;
             shuffleDemoWheel.PresentAt(new Point(175,120), power);
-            Canvas.SetLeft(shuffleDemoEye, (released ? 310 : 175)-18);
-            string caption = released ? "LOOK AWAY — PUCK RELEASED!" :
+            double eyeX = local < 500 ? 310-135*InstructionAnimation.Ease(local/500) :
+                175+135*InstructionAnimation.Ease((t-releaseAt)/350);
+            InstructionAnimation.Look(shuffleDemoEyeLook,eyeX-shuffleDemoPreviousEyeX,0);
+            Canvas.SetLeft(shuffleDemoEye,eyeX-18);
+            shuffleDemoPreviousEyeX=eyeX;
+            string caption = local < 500 ? "LOOK AT SHOOT" : released ? "LOOK AWAY — PUCK RELEASED!" :
                 falling && t>=3000 ? "KEEP LOOKING — RING EMPTYING" : "LOOK AT SHOOT — RING FILLING";
             if (shuffleDemoCaption.Text != caption) shuffleDemoCaption.Text = caption;
         }

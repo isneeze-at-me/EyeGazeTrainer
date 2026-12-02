@@ -15,6 +15,9 @@ namespace EyeGazeApiViability
         private readonly Canvas host;
         private readonly Canvas scene = new Canvas { Width=440, Height=200, IsHitTestVisible=false };
         private readonly Canvas eye = new Canvas { Width=36, Height=24, IsHitTestVisible=false };
+        private readonly Canvas eyeLook = new Canvas { Width=36, Height=24, IsHitTestVisible=false };
+        private double lastEyeX, lastEyeY;
+        private bool eyePositionKnown;
         private readonly Canvas target = new Canvas { Width=112, Height=112, IsHitTestVisible=false };
         private readonly Ellipse targetCircle;
         private readonly Ellipse bullseye;
@@ -44,9 +47,10 @@ namespace EyeGazeApiViability
             scene.Children.Add(target);
             wheel=new SharedButtonDwellWheel(scene);
             Add(eye,new Ellipse { Width=36,Height=24,Fill=Brush(Colors.White),Stroke=Brush(Colors.Black),StrokeThickness=1.5 },0,0);
-            Add(eye,new Ellipse { Width=16,Height=16,Fill=Brush(Colors.DodgerBlue) },10,4);
-            Add(eye,new Ellipse { Width=8,Height=8,Fill=Brush(Colors.Black) },14,8);
-            Add(eye,new Ellipse { Width=3,Height=3,Fill=Brush(Colors.White) },15,8);
+            Add(eyeLook,new Ellipse { Width=16,Height=16,Fill=Brush(Colors.DodgerBlue) },10,4);
+            Add(eyeLook,new Ellipse { Width=8,Height=8,Fill=Brush(Colors.Black) },14,8);
+            Add(eyeLook,new Ellipse { Width=3,Height=3,Fill=Brush(Colors.White) },15,8);
+            Add(eye,eyeLook,0,0);
             Canvas.SetZIndex(eye,101); scene.Children.Add(eye);
             caption=new TextBlock { Width=440,FontFamily=new FontFamily("Comic Sans MS"),FontSize=22,
                 FontWeight=Windows.UI.Text.FontWeights.Bold,Foreground=Brush(Colors.White),TextAlignment=TextAlignment.Center };
@@ -57,6 +61,8 @@ namespace EyeGazeApiViability
         internal void Start(Mode value)
         {
             mode=value; started=DateTimeOffset.UtcNow;
+            eyePositionKnown=false;
+            targetCircle.Stroke=Brush(Colors.Gold);
             host.Visibility=Visibility.Visible;
             Draw(started);
             timer.Start();
@@ -65,7 +71,24 @@ namespace EyeGazeApiViability
         {
             timer.Stop(); wheel.Hide(); host.Visibility=Visibility.Collapsed;
         }
-        private void EyeAt(double x,double y) { Place(eye,x-18,y-12); }
+        internal static double Ease(double t)
+        {
+            t=Math.Max(0,Math.Min(1,t));
+            return t*t*(3-2*t);
+        }
+        internal static void Look(Canvas look,double dx,double dy)
+        {
+            // Translate iris, pupil and glint together; keep inside eye white.
+            double magnitude=Math.Sqrt(dx*dx+dy*dy);
+            double scale=magnitude>0 ? Math.Min(1,magnitude/5)/magnitude : 0;
+            Place(look,6*dx*scale,3*dy*scale);
+        }
+        private void EyeAt(double x,double y)
+        {
+            Look(eyeLook,eyePositionKnown?x-lastEyeX:0,eyePositionKnown?y-lastEyeY:0);
+            Place(eye,x-18,y-12);
+            lastEyeX=x; lastEyeY=y; eyePositionKnown=true;
+        }
         private void TargetAt(double x,double y) { Place(target,x-56,y-56); }
         private void Text(string value) { if(caption.Text!=value) caption.Text=value; }
         private void Draw(DateTimeOffset now)
@@ -119,29 +142,50 @@ namespace EyeGazeApiViability
                 Text(t1 < 600 ? "LOOK AT THE TARGET" : selected ? "SUCCESS!" : "HOLD YOUR GAZE");
                 return;
             }
-            // Timings match the practice: 2000, 1500 and 1000 ms.
-            double duration=mode==Mode.Target?500:mode==Mode.Hold?2000:mode==Mode.Cancel?1500:mode==Mode.Repeat?1000:1500;
-            double cycle=mode==Mode.Repeat?4100:duration+2100;
+            // Deliberate acquisition and release travel are visual-only.
+            // The hold starts only once the eye reaches the target center.
+            double duration=mode==Mode.Hold?2000:mode==Mode.Cancel?1500:mode==Mode.Repeat?1000:1500;
+            const double approach=500, release=350, awayPause=500;
+            double cycle=mode==Mode.Repeat?500+600+350+500+500+1000+900+350:
+                mode==Mode.Cancel?500+900+350+900:approach+duration+900+release;
             double t=ms%cycle;
-            double progress=0;
-            bool away=false, success=false;
-            if(mode==Mode.Repeat)
+            double progress=0,xEye=390;
+            bool success=false;
+            if(t<approach)
             {
-                if(t<600) { progress=t/1000; Text("START DWELL"); }
-                else if(t<1450) { away=true; Text("LOOK AWAY BEFORE COMPLETION"); }
-                else if(t<2450) { progress=(t-1450)/1000; Text("RETURN AND COMPLETE DWELL"); }
-                else { progress=1; success=true; Text("SUCCESS!"); }
+                xEye=390-170*Ease(t/approach);
+                Text(mode==Mode.Home?"LOOK AT HOME":"LOOK AT THE TARGET");
+            }
+            else if(mode==Mode.Repeat)
+            {
+                double phase=t-approach;
+                if(phase<600) { xEye=220; progress=phase/1000; Text("START DWELL"); }
+                else if(phase<600+release) { xEye=220+170*Ease((phase-600)/release); Text("LOOK AWAY BEFORE COMPLETION"); }
+                else if(phase<600+release+awayPause) { xEye=390; Text("SELECTION CANCELLED"); }
+                else if(phase<600+release+awayPause+approach)
+                { xEye=390-170*Ease((phase-600-release-awayPause)/approach); Text("RETURN TO THE TARGET"); }
+                else
+                {
+                    double hold=phase-600-release-awayPause-approach;
+                    if(hold<duration) { xEye=220; progress=hold/duration; Text("COMPLETE DWELL"); }
+                    else { success=true; progress=1; xEye=220+170*Ease((hold-duration-900)/release); Text("SUCCESS!"); }
+                }
             }
             else if(mode==Mode.Cancel)
             {
-                if(t<900) { progress=t/duration; Text("START DWELL"); }
-                else { away=true; Text("LOOK AWAY — SELECTION CANCELLED"); }
+                double phase=t-approach;
+                if(phase<900) { xEye=220; progress=phase/duration; Text("START DWELL"); }
+                else { xEye=220+170*Ease((phase-900)/release); Text("LOOK AWAY — SELECTION CANCELLED"); }
             }
-            else if(t<duration) { progress=t/duration; Text("HOLD YOUR GAZE"); }
-            else { progress=1; success=true; Text("SUCCESS!"); }
+            else
+            {
+                double phase=t-approach;
+                if(phase<duration) { xEye=220; progress=phase/duration; Text("HOLD YOUR GAZE"); }
+                else { success=true; progress=1; xEye=220+170*Ease((phase-duration-900)/release); Text("SUCCESS!"); }
+            }
             TargetAt(220,84);
             targetCircle.Stroke=Brush(success?Colors.LimeGreen:Colors.Gold);
-            EyeAt(away?390:220,84);
+            EyeAt(xEye,84);
             wheel.PresentAt(new Point(220,84),progress);
         }
         private void LineGuide(double x1,double y1,double x2,double y2)
