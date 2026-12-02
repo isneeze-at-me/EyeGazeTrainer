@@ -397,9 +397,8 @@
             <TextBlock Grid.Row="1" x:Name="RecommendedDwellText" Text="1500 ms" Foreground="White" FontSize="28" FontWeight="Bold" TextAlignment="Center"/>
             <TextBlock Grid.Row="2" x:Name="RecommendedDwellEvidenceText" Text="Starting estimate; awaiting practice" Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
             <TextBlock Grid.Row="3" Text="SUGGESTED MINIMUM BUTTON SIZE" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap"/>
-            <Viewbox Grid.Row="4" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="260" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
-              <Canvas x:Name="MinimumButtonSizeGraphic" Width="260" Height="260" Background="#080F19"/>
-            </Viewbox>
+            <Canvas Grid.Row="4" x:Name="MinimumButtonSizeGraphic" Background="#080F19"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" IsHitTestVisible="False"/>
             <StackPanel Grid.Row="5" Spacing="2">
               <TextBlock x:Name="RecommendedSizeText" Text="NA" Foreground="White" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
               <TextBlock x:Name="MinimumButtonPlotNote" Foreground="#D4E6F8" FontSize="14" TextWrapping="Wrap" TextAlignment="Center"/>
@@ -879,7 +878,11 @@
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
                 HorizontalContentAlignment="Center"/>
       </Grid>
-      <StackPanel Grid.Row="2" Spacing="8" IsHitTestVisible="False">
+      <StackPanel Grid.Row="2" Spacing="8">
+        <Button x:Name="ResetDpiButton" Content="RESET TO WINDOWS DPI"
+                Style="{StaticResource SecondaryGazeButton}" Click="OnResetWindowsDpi"
+                MinHeight="80" MinWidth="320" FontSize="22" FontWeight="Bold"
+                HorizontalAlignment="Center" HorizontalContentAlignment="Center"/>
         <TextBlock x:Name="CalibrationStatusText" Text="Adjust the width."
                    TextAlignment="Center" TextWrapping="Wrap" FontSize="18" Foreground="#E2E8F0"/>
         <!-- This is the real reference bar; the illustration never changes it. -->

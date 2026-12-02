@@ -18,7 +18,7 @@ namespace EyeGazeApiViability
     internal sealed class DisplayScaleManager
     {
         public const double ReferenceWidthMillimeters = 85.0;
-        public const double DefaultReferenceWidthScreenPixels = 480.0;
+        private const double FallbackViewDpi = 96.0;
         public const double LevelOneDiameterMillimeters = 55.0;
         public const double BullseyeDiameterMillimeters = 3.5;
         private const string SettingPrefix = "DisplaySizeAdjustment.V1.";
@@ -27,6 +27,7 @@ namespace EyeGazeApiViability
 
         private readonly string displayKey;
         private double viewUnitsPerMillimeter;
+        private readonly double windowsViewUnitsPerMillimeter;
 
         public double ViewUnitsPerMillimeter { get { return viewUnitsPerMillimeter; } }
         public double ReferenceBarViewWidth { get { return ReferenceWidthMillimeters * viewUnitsPerMillimeter; } }
@@ -38,12 +39,13 @@ namespace EyeGazeApiViability
             DisplayInformation display = DisplayInformation.GetForCurrentView();
             double pixelsPerView = Math.Max(1.0, display.RawPixelsPerViewPixel);
             double rawDpi = display.RawDpiX;
-            // Default to 480 physical screen pixels, independent of Windows
-            // display scaling. A saved per-display adjustment still overrides it.
-            double automatic = GetViewUnitsPerMillimeter(
-                DefaultReferenceWidthScreenPixels / pixelsPerView);
-            viewUnitsPerMillimeter = Clamp(automatic, MinimumViewUnitsPerMillimeter,
-                                          MaximumViewUnitsPerMillimeter);
+            // Raw DPI is physical pixels per inch; UWP layout uses view units.
+            // Fall back to nominal 96 view DPI when Windows cannot report raw DPI.
+            double automatic = rawDpi > 0 && !double.IsInfinity(rawDpi)
+                ? rawDpi / pixelsPerView / 25.4 : FallbackViewDpi / 25.4;
+            windowsViewUnitsPerMillimeter = IsValid(automatic)
+                ? automatic : FallbackViewDpi / 25.4;
+            viewUnitsPerMillimeter = windowsViewUnitsPerMillimeter;
 
             // UWP does not expose a reliable cross-session monitor hardware ID.
             // Approximate a per-display key using pixel dimensions, DPI and scale.
@@ -95,6 +97,14 @@ namespace EyeGazeApiViability
             ApplicationData.Current.LocalSettings.Values[displayKey] = units;
             viewUnitsPerMillimeter = units;
             HasSavedAdjustment = true;
+        }
+
+        // Remove the persisted override before switching to Windows DPI.
+        public void ResetToWindowsDpi()
+        {
+            ApplicationData.Current.LocalSettings.Values.Remove(displayKey);
+            viewUnitsPerMillimeter = windowsViewUnitsPerMillimeter;
+            HasSavedAdjustment = false;
         }
 
         // Validate numeric reference values before using them.

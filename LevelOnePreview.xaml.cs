@@ -36,6 +36,7 @@ namespace EyeGazeApiViability
         private double targetDiameter;
         private double bullseyeDiameter;
         private double pendingReferenceWidth;
+        private VirtualGazeRecommendations.Result lastSizeSuggestion;
         private bool displaySettingsVisible;
         private DispatcherTimer exampleBarTimer;
         private DateTimeOffset exampleBarStarted;
@@ -377,8 +378,12 @@ namespace EyeGazeApiViability
             levelZeroBackButtons = new[] { LevelZeroBackButton };
             bonusButtons = new[] { BonusBackButton, BonusTrueButton, BonusFalseButton };
             bonusBackOnlyButtons = new[] { BonusBackButton };
-            displayButtons = new[] { ShorterButton, LongerButton, SettingsExitButton };
+            displayButtons = new[] { ShorterButton, LongerButton, ResetDpiButton, SettingsExitButton };
             displayScale = new DisplayScaleManager();
+            MinimumButtonSizeGraphic.SizeChanged += (sender, args) =>
+            {
+                if (lastSizeSuggestion != null) RenderMinimumButtonSizeGraphic(lastSizeSuggestion);
+            };
             ApplyDisplaySizes();
             displayInformation = DisplayInformation.GetForCurrentView();
             displayInformation.DpiChanged += OnDisplayDpiChanged;
@@ -1150,6 +1155,8 @@ namespace EyeGazeApiViability
                 OnReferenceShorter(null, null);
             else if (target == LongerButton)
                 OnReferenceLonger(null, null);
+            else if (target == ResetDpiButton)
+                OnResetWindowsDpi(null, null);
             else if (target == SettingsExitButton)
                 OnCancelDisplay(null, null);
         }
@@ -1423,18 +1430,23 @@ namespace EyeGazeApiViability
         {
             var points = virtualGaze.PlotOffsets;
             MinimumButtonSizeGraphic.Children.Clear();
-            const double center = 130;
-            double extent = Math.Max(5, suggestion.DisplaySize / 2.0);
-            foreach (Point p in points)
-                extent = Math.Max(extent, Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
-            // Fit every measured point and the recommendation with identical scaling.
-            double scale = 112 / extent;
+            lastSizeSuggestion = suggestion;
+            double width = MinimumButtonSizeGraphic.ActualWidth;
+            double height = MinimumButtonSizeGraphic.ActualHeight;
+            double centerX = width / 2;
+            double centerY = height / 2;
+            // Use physical scale without a Viewbox or fit-to-panel transformation.
+            double scale = displayScale?.ViewUnitsPerMillimeter ?? 96.0 / 25.4;
+            MinimumButtonSizeGraphic.Clip = new Windows.UI.Xaml.Media.RectangleGeometry
+            {
+                Rect = new Rect(0, 0, width, height)
+            };
             var cyan = new SolidColorBrush(Color.FromArgb(255,105,230,255));
             foreach (Point p in points)
             {
                 var dot = new Windows.UI.Xaml.Shapes.Ellipse { Width=4, Height=4, Fill=cyan, Opacity=.8, IsHitTestVisible=false };
-                Canvas.SetLeft(dot,center+p.X*scale-2);
-                Canvas.SetTop(dot,center+p.Y*scale-2);
+                Canvas.SetLeft(dot,centerX+p.X*scale-2);
+                Canvas.SetTop(dot,centerY+p.Y*scale-2);
                 MinimumButtonSizeGraphic.Children.Add(dot);
             }
             if (suggestion.DisplaySize > 0)
@@ -1444,17 +1456,20 @@ namespace EyeGazeApiViability
                     Stroke=new SolidColorBrush(Colors.Gold), StrokeThickness=3, IsHitTestVisible=false };
                 if (!suggestion.HasPair)
                     boundary.StrokeDashArray = new DoubleCollection { 4, 3 };
-                Canvas.SetLeft(boundary,center-diameter/2);
-                Canvas.SetTop(boundary,center-diameter/2);
+                Canvas.SetLeft(boundary,centerX-diameter/2);
+                Canvas.SetTop(boundary,centerY-diameter/2);
                 MinimumButtonSizeGraphic.Children.Add(boundary);
             }
             var origin = new Windows.UI.Xaml.Shapes.Ellipse { Width=7, Height=7,
                 Fill=new SolidColorBrush(Colors.White), IsHitTestVisible=false };
-            Canvas.SetLeft(origin,center-3.5);
-            Canvas.SetTop(origin,center-3.5);
+            Canvas.SetLeft(origin,centerX-3.5);
+            Canvas.SetTop(origin,centerY-3.5);
             MinimumButtonSizeGraphic.Children.Add(origin);
-            MinimumButtonPlotNote.Text = points.Length == 0 ? "No measured dots yet — practice to collect data." :
-                points.Length + " recent gaze samples · ±" + (130/scale).ToString("0.#") + " mm plot scale";
+            MinimumButtonPlotNote.Text = (points.Length == 0 ? "No measured dots yet" :
+                points.Length + " recent gaze samples") + " · Actual-size estimate (" +
+                (displayScale?.HasSavedAdjustment == true ? "Manual Calibration" : "Windows DPI") + ")";
+            if (suggestion.DisplaySize * scale > Math.Min(width, height) && suggestion.DisplaySize > 0)
+                MinimumButtonPlotNote.Text += " · Circle exceeds plot area; clipped, not scaled.";
             MinimumButtonConfidenceText.Text = "Confidence: " + suggestion.Confidence + "  |  Coverage: " + suggestion.Coverage + "/35 regions";
             MinimumButtonTrendText.Text = string.IsNullOrEmpty(suggestion.Trend) ? "No previous estimate" : suggestion.Trend;
             MinimumButtonCaption.Text = suggestion.HasPair ?
@@ -2282,6 +2297,7 @@ namespace EyeGazeApiViability
             LevelsMenuButton.MinHeight = Math.Max(76, buttonHeight);
             TdControlMenuButton.MinHeight = Math.Max(76, buttonHeight);
             DiagnosticsMenuButton.MinHeight = Math.Max(76, buttonHeight);
+            if (lastSizeSuggestion != null) RenderMinimumButtonSizeGraphic(lastSizeSuggestion);
         }
 
         // Initialize the editable display-reference width.
@@ -2294,12 +2310,9 @@ namespace EyeGazeApiViability
         // Refresh the displayed calibration reference and its unit conversions.
         private void UpdateReferencePreview()
         {
-            double available = RootLayout.ActualWidth - 48;
-            double limit = Math.Max(80, available);
-            pendingReferenceWidth = Math.Max(30,
-                Math.Min(limit, pendingReferenceWidth));
             CalibrationReferenceBar.Width = pendingReferenceWidth;
-            CalibrationStatusText.Text = "";
+            CalibrationStatusText.Text = displayScale.HasSavedAdjustment
+                ? "Manual Calibration" : "Windows DPI";
         }
 
         // Open the display-reference settings panel.
@@ -2329,12 +2342,13 @@ namespace EyeGazeApiViability
             double previous = pendingReferenceWidth;
             try
             {
-                pendingReferenceWidth += delta;
-                UpdateReferencePreview();
+                double limit = Math.Max(previous, Math.Max(80, RootLayout.ActualWidth - 48));
+                pendingReferenceWidth = Math.Max(30, Math.Min(limit, previous + delta));
+                if (pendingReferenceWidth == previous) return;
                 displayScale.SaveReferenceWidth(pendingReferenceWidth);
+                UpdateReferencePreview();
                 ApplyDisplaySizes();
                 RepositionTarget();
-                CalibrationStatusText.Text = "";
             }
             catch (Exception ex)
             {
@@ -2342,6 +2356,23 @@ namespace EyeGazeApiViability
                 UpdateReferencePreview();
                 CalibrationStatusText.Text = "Unable to save display size. Please try again.";
                 Trace("Display size save failed: " + ex.GetType().Name);
+            }
+        }
+
+        private void OnResetWindowsDpi(object sender, RoutedEventArgs e)
+        {
+            if (!displaySettingsVisible || stopping || exitRequested) return;
+            try
+            {
+                displayScale.ResetToWindowsDpi();
+                ResetReferencePreview();
+                ApplyDisplaySizes();
+                RepositionTarget();
+            }
+            catch (Exception ex)
+            {
+                CalibrationStatusText.Text = "Unable to reset display size. Please try again.";
+                Trace("Display DPI reset failed: " + ex.GetType().Name);
             }
         }
 
