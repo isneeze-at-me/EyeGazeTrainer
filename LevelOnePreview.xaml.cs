@@ -71,6 +71,8 @@ namespace EyeGazeApiViability
         private double? targetArrivalSeconds;
         private bool targetTrialInterrupted;
         private int targetMisses;
+        private readonly Queue<KeyValuePair<int, Point>> failedLevelOneTargets = new Queue<KeyValuePair<int, Point>>();
+        private readonly HashSet<int> failedLevelOneCells = new HashSet<int>();
         private DateTimeOffset rawHoldStarted;
         private int rawHoldMisses;
         private bool rawFirstHoldCompleted;
@@ -2106,7 +2108,7 @@ namespace EyeGazeApiViability
             // Explain the purpose before giving task-specific directions.
             // Both pages advance only after narration (or its reading-time fallback).
             const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
-            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Missed targets return at the end. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
             NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>
@@ -2415,7 +2417,7 @@ namespace EyeGazeApiViability
                 p.X > TrainingCanvas.ActualWidth ||
                 p.Y > TrainingCanvas.ActualHeight)
             {
-                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
+                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow, false);
                 TargetRing.StrokeThickness = 8;
                 UpdateTargetDwellVisual(false);
                 return;
@@ -2491,7 +2493,7 @@ namespace EyeGazeApiViability
                     levelOneDiagnostics.RecordTarget(targetCell, targetDirection,
                         targetTrialInterrupted ? null : targetArrivalSeconds,
                         !targetTrialInterrupted,
-                        rawFirstHoldCompleted, result, jitterMm);
+                        rawFirstHoldCompleted && !failedLevelOneCells.Contains(targetCell), result, jitterMm);
                 }
                 gazeProfile.RecordTargetPerformance(result, 1);
                 dwellRecommendation.RecordCompletedHold();
@@ -2901,6 +2903,12 @@ namespace EyeGazeApiViability
                     RootLayout.ActualWidth, RootLayout.ActualHeight, 0);
                 ApplyAdaptiveSmoothingAndRecord();
                 UpdateAccuracyDisplay();
+                if (audible)
+                {
+                    failedLevelOneCells.Add(targetCell);
+                    failedLevelOneTargets.Enqueue(new KeyValuePair<int, Point>(targetCell, targetPosition));
+                    ScheduleNextTarget();
+                }
             }
         }
 
@@ -2914,6 +2922,8 @@ namespace EyeGazeApiViability
             completed = false;
             hasPreviousTargetPosition = false;
             remainingTargetCells.Clear();
+            failedLevelOneTargets.Clear();
+            failedLevelOneCells.Clear();
             remainingTargetCells.AddRange(Enumerable.Range(0, TargetsPerLevel));
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
@@ -3025,11 +3035,20 @@ namespace EyeGazeApiViability
         {
             virtualTargetHold = null;
             if (stopping || exitRequested || completed || lessonIntroActive ||
-                currentScreen != AppScreen.Lesson || remainingTargetCells.Count == 0 ||
+                currentScreen != AppScreen.Lesson || (remainingTargetCells.Count == 0 && failedLevelOneTargets.Count == 0) ||
                 TrainingCanvas.ActualWidth < TargetDiameter + 24 ||
                 TrainingCanvas.ActualHeight < TargetDiameter + 24) return;
             if (targetIndex < 0) targetIndex = 0;
-            PickRandomTarget();
+            if (remainingTargetCells.Count > 0) PickRandomTarget();
+            else
+            {
+                var retry = failedLevelOneTargets.Dequeue();
+                targetCell = retry.Key;
+                targetPosition = retry.Value;
+                targetDirection = hasPreviousTargetPosition ? DirectionTo(previousTargetPosition, targetPosition) : -1;
+                previousTargetPosition = targetPosition;
+                hasPreviousTargetPosition = true;
+            }
             Point center = TargetCenter();
             double radius = Math.Max(TargetDiameter * .5, 46);
             double backWidth = Math.Max(LessonBackButton.ActualWidth, LessonBackButton.MinWidth);

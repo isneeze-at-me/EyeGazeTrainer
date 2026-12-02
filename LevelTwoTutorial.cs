@@ -36,7 +36,11 @@ namespace EyeGazeApiViability
         private Point? dwellPreviousCenter;
         private int dwellDirection;
         private DispatcherTimer levelTwoTimer;
-        private int dwellStage, dwellTrial, dwellRepeats, shuffleScore, shuffleMarker;
+        private int dwellStage, dwellTrial, shuffleScore, shuffleMarker;
+        private readonly Queue<int> pendingDwellCells = new Queue<int>();
+        private readonly HashSet<int> failedDwellCells = new HashSet<int>();
+        private bool repeatReleased;
+        private int DwellStageTargetCount { get { return dwellStage == 0 ? LevelTwoGridCount : dwellStage == 2 ? 15 : 10; } }
         private bool dwellReady, dwellNeedsAway, dwellRetry, mouseInside;
         private DateTimeOffset dwellStart, dwellFirst, dwellLast, dwellOutside, puckStart;
         private DateTimeOffset dwellRearmOutside;
@@ -117,7 +121,7 @@ namespace EyeGazeApiViability
             for (int i = dwellCells.Count - 1; i > 0; i--) { int j = placementRandom.Next(i+1); int a = dwellCells[i]; dwellCells[i] = dwellCells[j]; dwellCells[j] = a; }
             dwellTargetSkills.BeginRound();
             dwellPreviousCenter = null; dwellNextAt = default(DateTimeOffset);
-            dwellStage = 0; dwellTrial = 0; dwellRepeats = 0; shuffleScore = 0; shuffleMarker = -1;
+            dwellStage = 0; dwellTrial = 0; shuffleScore = 0; shuffleMarker = -1;
             levelTwoTimer.Start();
             // Start each replay with a fresh, noninteractive overview.
             dwellReady = false;
@@ -156,6 +160,7 @@ namespace EyeGazeApiViability
             dwellFirst = default(DateTimeOffset);
             dwellNeedsAway = true;
             dwellRepeatReleasePending = requiredRelease;
+            if (dwellStage == 2) repeatReleased = false;
         }
         private void ShowLevelTwoInstructions(string title, string words)
         {
@@ -168,7 +173,14 @@ namespace EyeGazeApiViability
         }
         private void BeginDwellStage()
         {
-            dwellReady = false; dwellTrial = 0; dwellRepeats = 0;
+            dwellReady = false; dwellTrial = 0;
+            pendingDwellCells.Clear(); failedDwellCells.Clear(); repeatReleased = false;
+            if (dwellStage != 3)
+            {
+                var order = new List<int>(dwellCells);
+                for (int i = order.Count - 1; i > 0; i--) { int j = placementRandom.Next(i+1); int v = order[i]; order[i] = order[j]; order[j] = v; }
+                for (int i = 0; i < DwellStageTargetCount; i++) pendingDwellCells.Enqueue(order[i]);
+            }
             dwellFirst = default(DateTimeOffset); dwellRetry = false;
             ResetLevelTwoHold(); targetDwellWheel.SetReleaseMarker(null);
             levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
@@ -177,8 +189,8 @@ namespace EyeGazeApiViability
             // Each practice starts with its learning purpose and specific action.
             string[] prompts = {
                 "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
-                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, look away and try the same circle again.",
-                "This practice teaches you to release and select the same button again without accidental repeat selections. Look at the center of the circle for one second until it is selected, look away, then return to select it again. Select each circle three times. If you look away too early, try again at the same circle.",
+                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, that circle will return at the end.",
+                "This practice teaches you to cancel a selection and then deliberately complete it. Look at the center of the circle until the timer starts, then look away before it fills. Return to the same circle and hold your gaze for one full second until it is selected. Complete this sequence at each of fifteen locations. If you make a mistake, that location returns at the end and you start the sequence again.",
                 "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
             };
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
@@ -249,7 +261,7 @@ namespace EyeGazeApiViability
         private void UpdateLevelTwoProgress()
         {
             if (dwellStage == 0) ShowSessionProgress(dwellTrial, LevelTwoGridCount);
-            else if (dwellStage == 2) ShowSessionProgress(dwellTrial * 3 + dwellRepeats, 15);
+            else if (dwellStage == 2) ShowSessionProgress(dwellTrial, 15);
             else ShowSessionProgress(dwellTrial, 10);
         }
         private void PresentDwellTarget()
@@ -258,10 +270,16 @@ namespace EyeGazeApiViability
             dwellNeedsAway = true; dwellReady = true; mouseInside = false;
             UpdateLevelTwoProgress();
             double w = levelTwoField.ActualWidth, h = levelTwoField.ActualHeight;
-            if (dwellStage == 0) dwellCell = dwellCells[dwellTrial];
-            else if (dwellStage != 3)
-                dwellCenter = new Point(100 + placementRandom.NextDouble()*Math.Max(1,w-200),
-                    150 + placementRandom.NextDouble()*Math.Max(1,h-245));
+            repeatReleased = false;
+            if (dwellStage != 3)
+            {
+                if (pendingDwellCells.Count == 0) { dwellReady = false; return; }
+                dwellCell = pendingDwellCells.Dequeue();
+                int col = dwellCell % SpatialAccuracyMap.Columns, row = dwellCell / SpatialAccuracyMap.Columns;
+                // Stable grid locations; retries revisit the exact same location.
+                dwellCenter = new Point(90 + (w-180)*col/(SpatialAccuracyMap.Columns-1),
+                    145 + (h-230)*row/(SpatialAccuracyMap.Rows-1));
+            }
             else
             {
                 int previous = shuffleMarker;
@@ -310,7 +328,7 @@ namespace EyeGazeApiViability
             bool inside = AdaptiveHitTesting.ContainsCircle(local, dwellCenter, levelTwoTarget.Width, gazeProfile.HitBoxScale);
             if (VirtualEligible && !dwellNeedsAway)
             {
-                var kind = dwellStage == 1 ? VirtualGazeRecommendations.Kind.Cancel :
+                var kind = dwellStage == 1 || (dwellStage == 2 && !repeatReleased) ? VirtualGazeRecommendations.Kind.Cancel :
                     dwellStage == 3 ? VirtualGazeRecommendations.Kind.Release : VirtualGazeRecommendations.Kind.Target;
                 int limit = CurrentDwellLimit;
                 ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside);
@@ -327,6 +345,7 @@ namespace EyeGazeApiViability
                 bool requiredRelease = dwellRepeatReleasePending;
                 ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellNeedsAway = true;
                 dwellRepeatReleasePending = requiredRelease;
+                if (dwellStage == 2) repeatReleased = false;
             }
             dwellLast = now;
             if (dwellNeedsAway)
@@ -380,17 +399,12 @@ namespace EyeGazeApiViability
                 DrawDwellRing(progress);
                 if (progress < 1) return;
                 virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
-                if (dwellStage == 1)
+                if (dwellStage == 1 || (dwellStage == 2 && !repeatReleased))
                 {
                     PlayPracticeMistake();
                     if (dwellMeasured) { levelTwoStats.Add(3,0,1); levelTwoStats.Add(5,1,1); }
-                    // Failed cancellation: keep the current target and progress.
-                    // Require release before attempting cancellation again.
-                    ResetLevelTwoHold();
-                    dwellFirst = default(DateTimeOffset);
-                    dwellNeedsAway = true;
-                    dwellRepeatReleasePending = true;
-                    dwellLast = now;
+                    if (dwellStage == 2 && dwellMeasured) levelTwoStats.Add(4,0,1);
+                    QueueFailedDwellTarget();
                 }
                 else
                 {
@@ -400,15 +414,9 @@ namespace EyeGazeApiViability
                         levelTwoStats.Add(0,1,1); levelTwoStats.Add(2,0,1);
                         levelTwoStats.Add(1,(now-dwellFirst).TotalMilliseconds,1);
                         if (dwellStage == 0) RecordDwellTargetSkills(now);
-                        if (dwellStage == 2 && dwellRepeats > 0) levelTwoStats.Add(4,dwellRetry?0:1,1);
+                        if (dwellStage == 2) levelTwoStats.Add(4,1,1);
                     }
-                    if (dwellStage == 2 && ++dwellRepeats < 3)
-                    {
-                        UpdateLevelTwoProgress();
-                        ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellRetry = false; dwellNeedsAway = true;
-                        dwellRepeatReleasePending = true;
-                    }
-                    else AdvanceDwellTrial();
+                    AdvanceDwellTrial();
                 }
                 return;
             }
@@ -424,7 +432,15 @@ namespace EyeGazeApiViability
                 ShootShufflePuck(now); return;
             }
             ResetLevelTwoHold();
-            if (dwellStage == 1)
+            if (dwellStage == 2 && !repeatReleased && held >= RepeatReturnStableMilliseconds && held < LevelTwoRepeatMilliseconds)
+            {
+                // Correct first partial dwell and look-away. No sound and no progress yet.
+                repeatReleased = true;
+                dwellFirst = default(DateTimeOffset);
+                if (dwellMeasured) { levelTwoStats.Add(3,1,1); levelTwoStats.Add(5,0,1); }
+                return;
+            }
+            if (dwellStage == 1 && held >= 150 && held < LevelTwoCancelMilliseconds)
             {
                 PlayPracticeSuccess();
                 if (dwellMeasured) { levelTwoStats.Add(3,1,1); levelTwoStats.Add(5,0,1); }
@@ -432,34 +448,44 @@ namespace EyeGazeApiViability
             }
             else
             {
-                // Repeat release is part of the exercise, not a failure sound.
-                // A genuinely interrupted new repeat hold is retried silently
-                // at the same location, preserving prior successful repeats.
-                // Session 1 retains its ordinary miss feedback.
-                if (dwellStage != 2 && held >= 150) PlayPracticeMistake();
-                if (dwellStage != 2 || held >= RepeatReturnStableMilliseconds)
+                if (held >= 150 || dwellStage == 2)
                 {
-                    dwellRetry = true;
-                    if (dwellMeasured) { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
+                    PlayPracticeMistake();
+                    if (dwellMeasured)
+                    {
+                        if (dwellStage == 1) levelTwoStats.Add(3,0,1);
+                        else { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
+                        if (dwellStage == 2) levelTwoStats.Add(4,0,1);
+                    }
+                    QueueFailedDwellTarget();
                 }
-                dwellFirst = default(DateTimeOffset);
+                else dwellFirst = default(DateTimeOffset);
             }
+        }
+        private void QueueFailedDwellTarget()
+        {
+            failedDwellCells.Add(dwellCell);
+            pendingDwellCells.Enqueue(dwellCell);
+            ScheduleDwellTarget();
+        }
+        private void ScheduleDwellTarget()
+        {
+            dwellReady = false;
+            ResetLevelTwoHold();
+            repeatReleased = false;
+            levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
+            dwellNextAt = DateTimeOffset.UtcNow.AddMilliseconds(500);
         }
         private void AdvanceDwellTrial()
         {
-            dwellReady = false; ResetLevelTwoHold(); dwellRepeats = 0;
+            dwellReady = false; ResetLevelTwoHold();
             dwellTrial++;
             UpdateLevelTwoProgress();
-            if (dwellTrial < (dwellStage == 0 ? LevelTwoGridCount : dwellStage == 2 ? 5 : 10))
+            if (pendingDwellCells.Count > 0)
             {
-                if (dwellStage == 0)
-                {
-                    levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
-                    dwellNextAt = DateTimeOffset.UtcNow.AddMilliseconds(500);
-                    if (dwellTrial % 10 == 0)
-                        _ = NarrateLessonAsync(ChooseEncouragement("L2-targets", "Nice work! Keep going at your own pace.", "Great progress! Focus on the center.", "You're doing well. Take your time."), AppScreen.LevelTwo, null);
-                }
-                else PresentDwellTarget();
+                ScheduleDwellTarget();
+                if (dwellStage == 0 && dwellTrial % 10 == 0)
+                    _ = NarrateLessonAsync(ChooseEncouragement("L2-targets", "Nice work! Keep going at your own pace.", "Great progress! Focus on the center.", "You're doing well. Take your time."), AppScreen.LevelTwo, null);
                 return;
             }
             if (dwellStage == 0 && dwellMeasured) dwellTargetSkills.CompleteRound();
@@ -508,7 +534,7 @@ namespace EyeGazeApiViability
             double? jitter = performance != null && performance.JitterViewUnits.HasValue && displayScale != null
                 ? (double?)displayScale.ToMillimeters(performance.JitterViewUnits.Value) : null;
             dwellTargetSkills.RecordTarget(dwellCell, dwellDirection, dwellTrialGap ? null : dwellArrival,
-                !dwellTrialGap, dwellRawComplete, performance, jitter);
+                !dwellTrialGap, dwellRawComplete && !failedDwellCells.Contains(dwellCell), performance, jitter);
             if (performance == null) return;
             // Precision and jitter are compatible shared observations. Do not
             // mix duration-dependent speed/hold scores into Level 1 history.
@@ -569,6 +595,7 @@ namespace EyeGazeApiViability
                 bool requiredRelease = dwellRepeatReleasePending;
                 ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellNeedsAway = true;
                 dwellRepeatReleasePending = requiredRelease;
+                if (dwellStage == 2) repeatReleased = false;
                 if (dwellStage == 3) DrawDwellRing(0);
             }
         }
