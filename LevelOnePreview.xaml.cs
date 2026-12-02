@@ -1420,7 +1420,7 @@ namespace EyeGazeApiViability
             var points = virtualGaze.PlotOffsets;
             MinimumButtonSizeGraphic.Children.Clear();
             const double center = 130;
-            double extent = Math.Max(5, suggestion.Size / 2.0);
+            double extent = Math.Max(5, suggestion.DisplaySize / 2.0);
             foreach (Point p in points)
                 extent = Math.Max(extent, Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
             // Fit every measured point and the recommendation with identical scaling.
@@ -1433,11 +1433,13 @@ namespace EyeGazeApiViability
                 Canvas.SetTop(dot,center+p.Y*scale-2);
                 MinimumButtonSizeGraphic.Children.Add(dot);
             }
-            if (suggestion.HasPair && suggestion.Size > 0)
+            if (suggestion.DisplaySize > 0)
             {
-                double diameter = suggestion.Size * scale;
+                double diameter = suggestion.DisplaySize * scale;
                 var boundary = new Windows.UI.Xaml.Shapes.Ellipse { Width=diameter, Height=diameter,
                     Stroke=new SolidColorBrush(Colors.Gold), StrokeThickness=3, IsHitTestVisible=false };
+                if (!suggestion.HasPair)
+                    boundary.StrokeDashArray = new DoubleCollection { 4, 3 };
                 Canvas.SetLeft(boundary,center-diameter/2);
                 Canvas.SetTop(boundary,center-diameter/2);
                 MinimumButtonSizeGraphic.Children.Add(boundary);
@@ -1448,12 +1450,14 @@ namespace EyeGazeApiViability
             Canvas.SetTop(origin,center-3.5);
             MinimumButtonSizeGraphic.Children.Add(origin);
             MinimumButtonPlotNote.Text = points.Length == 0 ? "No measured dots yet — practice to collect data." :
-                points.Length + " recent measured offsets · " + extent.ToString("0.#") + " mm from center to plot edge";
+                points.Length + " recent gaze samples · ±" + (130/scale).ToString("0.#") + " mm plot scale";
             MinimumButtonConfidenceText.Text = "Confidence: " + suggestion.Confidence + "  |  Coverage: " + suggestion.Coverage + "/35 regions";
             MinimumButtonTrendText.Text = string.IsNullOrEmpty(suggestion.Trend) ? "No previous estimate" : suggestion.Trend;
             MinimumButtonCaption.Text = suggestion.HasPair ?
                 "Cyan: measured gaze · White: target center · Gold: estimated button boundary. Includes edge and corner performance." :
-                "Complete more practice to estimate a reliable button size. Cyan dots show measured gaze; white marks the target center.";
+                suggestion.PendingCandidate ? "Dashed gold: provisional virtual button size awaiting confirmation." :
+                suggestion.DisplaySize > 0 ? "Dashed gold: preliminary diameter containing 95% of recent gaze samples. Not yet validated for dwell or all screen regions." :
+                "At least 30 measured gaze samples are needed for a preliminary size. Cyan dots show measured gaze; white marks the target center.";
         }
 
         // Both maps use the same screen coordinates and 7x5 region geometry.

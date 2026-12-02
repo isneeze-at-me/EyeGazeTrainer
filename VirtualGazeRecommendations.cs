@@ -34,6 +34,7 @@ namespace EyeGazeApiViability
         private int pending;
         // Bounded, quantized target-relative settled offsets; never store screen coordinates or timestamps.
         private const int PlotLimit = 180;
+        private const int MinimumPlotEstimateSamples = 30;
         private const string PlotKey = "VirtualGaze.OffsetPlot.V1";
         private readonly Queue<Point> plotOffsets = new Queue<Point>();
         private bool plotDirty;
@@ -200,16 +201,21 @@ namespace EyeGazeApiViability
         internal sealed class Result
         {
             public int Dwell=1500, Size, Coverage, N, CancellationN, MenuN, ReleaseN;
+            // Display-only early size estimates never become a confirmed pair.
+            public int PreliminarySize, PlotN;
+            public bool PendingCandidate;
+            public string WithheldReason="";
+            public int DisplaySize { get { return HasPair ? Size : PreliminarySize; } }
             public double Overall, Interior, Edge, Corner, Accidental;
             public bool HasPair, CancellationVerified;
             public string Trend="";
-            public string Confidence { get { return !HasPair ? "Insufficient data" : !CancellationVerified ? "Low — provisional" : N>=210 && CancellationN>=40 ? "High" : "Moderate"; } }
+            public string Confidence { get { return !HasPair ? (PendingCandidate ? "Provisional — confirming" : PreliminarySize>0 ? "Preliminary — gaze offsets only" : "Insufficient data") : !CancellationVerified ? "Low — provisional" : N>=210 && CancellationN>=40 ? "High" : "Moderate"; } }
             public string DwellText { get { return Dwell+" ms"+(HasPair&&CancellationVerified?"":" (provisional)"); } }
-            public string SizeText { get { return Size>0?Size+" mm (estimated)":"NA — more practice needed"; } }
+            public string SizeText { get { return HasPair ? Size+" mm (estimated)" : PreliminarySize>0 ? PreliminarySize+" mm (provisional)" : "NA — more practice needed"; } }
             public string Evidence { get { return HasPair ?
                 string.Format("{0}/35 regions · {1} target attempts · {2:0}% overall · center {3:0}% / edge {4:0}% / corners {5:0}% · {6} cancellation trials",
                 Coverage,N,Overall*100,Interior*100,Edge*100,Corner*100,CancellationN) :
-                Coverage+"/35 regions with 3+ attempts · "+N+" target attempts · awaiting reliable regional evidence"; } }
+                Coverage+"/35 regions with 3+ attempts · "+N+" target attempts · "+WithheldReason; } }
         }
         // Conservative minimums: equal regional coverage, pooled edge/corner
         // tolerance, and a per-cell floor once enough observations exist.
@@ -225,15 +231,34 @@ namespace EyeGazeApiViability
             else if(n-yes==1) n--;
         }
 
+        // Raw-offset fallback is a target-centered circular diameter containing
+        // at least 95% of the retained measured points. It is not a dwell-tested
+        // minimum and is not used to change settings or confirm a virtual pair.
+        private Result InitialResult()
+        {
+            var result=new Result { PlotN=plotOffsets.Count };
+            if(result.PlotN>=MinimumPlotEstimateSamples)
+            {
+                var radii=plotOffsets.Select(p=>Math.Sqrt(p.X*p.X+p.Y*p.Y)).OrderBy(r=>r).ToArray();
+                int index=(int)Math.Ceiling(radii.Length*.95)-1;
+                result.PreliminarySize=Math.Max(5,(int)Math.Ceiling(2*radii[index]));
+            }
+            return result;
+        }
         public Result Calculate()
         {
-            var result=new Result();
+            var result=InitialResult();
             for(int c=0;c<Cells;c++)
             {
                 if(history[c,0].Count>=3) result.Coverage++;
                 result.N+=history[c,0].Count; result.MenuN+=history[c,1].Count; result.ReleaseN+=history[c,3].Count;
+                result.CancellationN+=history[c,2].Count;
             }
-            if(result.Coverage<35||result.N<105) return result;
+            if(result.Coverage<35||result.N<105)
+            {
+                result.WithheldReason="regional validation requires 3+ attempts in all 35 regions";
+                return result;
+            }
             Result provisional=null, firstVerified=null, existing=null;
             for(int dwell=250;dwell<=2000;dwell+=50)
             for(int size=5;size<=80;size++)
@@ -276,7 +301,7 @@ namespace EyeGazeApiViability
                 if(cancelN>=10&&accidental>.05) continue;
                 var candidate=new Result { HasPair=true, Dwell=dwell, Size=size, Coverage=cover,N=n,
                     Overall=all,Interior=center,Edge=edge,Corner=corner, CancellationN=cancelN,
-                    Accidental=accidental,CancellationVerified=cancelN>=20,MenuN=result.MenuN,ReleaseN=result.ReleaseN };
+                    Accidental=accidental,CancellationVerified=cancelN>=20,MenuN=result.MenuN,ReleaseN=result.ReleaseN,PlotN=result.PlotN };
                 if(dwell+"/"+size==currentPair) existing=candidate;
                 if(candidate.CancellationVerified && firstVerified==null) firstVerified=candidate;
                 if(provisional==null) provisional=candidate;
@@ -287,6 +312,7 @@ namespace EyeGazeApiViability
                 // Do not present a stale pair that has ceased to meet the
                 // current safety criteria. Keep history for trend reporting.
                 pendingPair=""; newTargetEvidence=newCancellationEvidence=0; SaveConfirmation();
+                result.WithheldReason="no dwell/size pair meets all validation criteria";
                 return result;
             }
             string pair=preferred.Dwell+"/"+preferred.Size;
@@ -313,6 +339,10 @@ namespace EyeGazeApiViability
                 stable.Trend += " | awaiting confirmation of new estimate";
                 return stable;
             }
+            result.PreliminarySize=preferred.Size;
+            result.PendingCandidate=true;
+            result.WithheldReason="candidate awaits confirmation: "+newTargetEvidence+"/35 additional targets"+
+                (firstVerified!=null ? ", "+newCancellationEvidence+"/10 cancellation trials" : "");
             result.Trend="New estimate awaiting additional practice";
             return result;
         }
@@ -335,7 +365,9 @@ namespace EyeGazeApiViability
             return "GLOBAL VIRTUAL GAZE RECOMMENDATIONS\r\nSuggested dwell: "+a.DwellText+
                 "\r\nSuggested minimum button size: "+a.SizeText+"\r\nConfidence: "+a.Confidence+" (heuristic, not clinical)\r\n"+a.Evidence+
                 "\r\nMenu selections: "+a.MenuN+"; variable releases: "+a.ReleaseN+
-                "\r\nCancellation evidence: "+(a.CancellationN>0?(a.Accidental*100).ToString("0.0")+"% virtual activations":"NA")+
+                "\r\nGaze offsets retained: "+a.PlotN+" (individual samples, not target attempts)"+
+                "\r\nSize basis: "+(a.HasPair?"validated virtual pair":a.PendingCandidate?"qualifying candidate pending confirmation":a.PreliminarySize>0?"95% of retained raw target-relative offsets; not dwell-tested":"not enough measured offsets")+ 
+                "\r\nCancellation evidence: "+(a.HasPair&&a.CancellationN>0?(a.Accidental*100).ToString("0.0")+"% virtual activations":a.CancellationN+" recorded trials; rate not validated")+
                 "\r\n"+a.Trend+"\r\nVirtual estimates only; actual settings are unchanged.\r\n";
         }
     }
