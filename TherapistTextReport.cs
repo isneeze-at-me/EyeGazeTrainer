@@ -39,7 +39,7 @@ namespace EyeGazeApiViability
             string[] levelZeroValues,
             string[] levelZeroExtraValues,
             string[] levelZeroHistory,
-            LevelOneTargetDiagnostics levelOneTargets)
+            LevelOneTargetDiagnostics levelOneTargets, LevelTwoDiagnostics dwell = null, LevelOneTargetDiagnostics dwellTargets = null, VirtualGazeRecommendations virtualGaze = null)
         {
             var b = new StringBuilder(12000);
             b.AppendLine(new string('=', Width));
@@ -99,13 +99,8 @@ namespace EyeGazeApiViability
                 hitboxScale.ToString("0.000", Culture) + "x");
             Field(b, "Level 1 target hold", targetHoldMilliseconds + " ms");
             Field(b, "Menu/button dwell", controlDwellMilliseconds + " ms");
-            Field(b, "Provisional suggested dwell", dwellRecommendation.Milliseconds + " ms");
-            Field(b, "Recommendation evidence",
-                dwellRecommendation.SuccessfulAttempts + " completed / " +
-                dwellRecommendation.InterruptedAttempts + " interrupted target holds");
-            b.AppendLine("  Starting estimate: 1500 ms; reviewed every 12 deliberate holds.");
-            b.AppendLine("  Suggestion does not change target or menu timers.");
-            b.AppendLine("  Fixed-duration tasks do not establish a validated optimum.");
+            if (virtualGaze != null) b.AppendLine(virtualGaze.Report());
+            else Field(b, "Provisional suggested dwell", dwellRecommendation.Milliseconds + " ms");
             b.AppendLine("  Note: These are current settings, not historical session snapshots.");
             b.AppendLine();
 
@@ -146,14 +141,18 @@ namespace EyeGazeApiViability
                         string[] parts = definition.Split(new[] { '|' }, 2);
                         int metric = Array.IndexOf(skillCategories[category], definition);
                         string observed = category == 0 && levelOneTargets != null
-                            ? levelOneTargets.Latest(metric) : "NA";
+                            ? levelOneTargets.Latest(metric) : category == 1 && dwell != null ? dwell.Latest(metric) : "NA";
                         b.AppendLine("    - " + parts[0] + ": " +
                             (string.IsNullOrEmpty(observed) || observed == "NA"
                                 ? "NA (not recorded)" : observed));
                         if (parts.Length > 1)
                             Wrap(b, "      ", parts[1], Width - 8);
+                        if (category == 1 && dwell != null && observed != "NA")
+                            Wrap(b, "      ", dwell.Summary(metric), Width - 8);
                         if (category == 0 && levelOneTargets != null && observed != "NA")
                             Wrap(b, "      ", levelOneTargets.Summary(metric), Width - 8);
+                        if (category == 0 && dwellTargets != null && dwellTargets.Latest(metric) != "NA")
+                            Wrap(b, "      ", "Level 2 (2000 ms): " + dwellTargets.Latest(metric) + " | " + dwellTargets.Summary(metric), Width - 8);
                         if (category == 0 && metric == 4 && levelOneTargets != null)
                             Wrap(b, "      ", levelOneTargets.Directions(), Width - 8);
                     }

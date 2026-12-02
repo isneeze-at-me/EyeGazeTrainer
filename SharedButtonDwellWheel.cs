@@ -29,6 +29,7 @@ namespace EyeGazeApiViability
         private readonly Canvas overlay;
         private readonly Canvas wheel;
         private readonly Path progressArc;
+        private readonly Line releaseMarker;
         // Reuse the path and both arc segments rather than allocate a new
         // visual tree on every eye-tracker sample.
         private readonly PathFigure progressFigure;
@@ -94,6 +95,8 @@ namespace EyeGazeApiViability
             progressGeometry.Figures.Add(progressFigure);
             progressArc.Data = progressGeometry;
             wheel.Children.Add(progressArc);
+            releaseMarker = new Line { Stroke = new SolidColorBrush(Colors.Gold), StrokeThickness = 3, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            wheel.Children.Add(releaseMarker);
             Canvas.SetZIndex(wheel, 100);
             overlay.Children.Add(wheel);
         }
@@ -167,6 +170,18 @@ namespace EyeGazeApiViability
         {
             return new Point(center + Radius * Math.Sin(clockwiseRadians),
                              center - Radius * Math.Cos(clockwiseRadians));
+        }
+
+        // A fixed marker is optional and never changes normal dwell activation.
+        public void SetReleaseMarker(double? fraction)
+        {
+            releaseMarker.Visibility = fraction.HasValue ? Visibility.Visible : Visibility.Collapsed;
+            if (!fraction.HasValue) return;
+            double angle = fraction.Value * Math.PI * 2, c = wheel.Width / 2;
+            releaseMarker.X1 = c + (Radius - 7) * Math.Sin(angle);
+            releaseMarker.Y1 = c - (Radius - 7) * Math.Cos(angle);
+            releaseMarker.X2 = c + (Radius + 7) * Math.Sin(angle);
+            releaseMarker.Y2 = c - (Radius + 7) * Math.Cos(angle);
         }
 
         // Hide the indicator and invalidate cached progress and position.

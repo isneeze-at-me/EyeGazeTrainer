@@ -64,6 +64,12 @@
       <DependentUpon>LevelOnePreview.xaml</DependentUpon>
     </Compile>
     <Compile Include="SharedButtonDwellWheel.cs" />
+    <Compile Include="ButtonSelectionSound.cs" />
+    <Content Include="Assets\ButtonSelect.mp3" />
+    <Content Include="Assets\PracticeSuccess.mp3" />
+    <Content Include="Assets\PracticeMiss.mp3" />
+    <Content Include="Assets\PracticeStart.mp3" />
+    <Content Include="Assets\PracticeComplete.mp3" />
     <Compile Include="MasterCursorSmoothingFilter.cs" />
     <Compile Include="AdaptiveGazeProfile.cs" />
     <Compile Include="AdaptiveHitTesting.cs" />
@@ -73,8 +79,11 @@
     <Compile Include="TrainingProgress.cs" />
     <Compile Include="TrainingReport.cs" />
     <Compile Include="DwellRecommendation.cs" />
+    <Compile Include="VirtualGazeRecommendations.cs" />
     <Compile Include="TherapistTextReport.cs" />
     <Compile Include="LevelZeroTutorial.cs" />
+    <Compile Include="LevelTwoTutorial.cs" />
+    <Compile Include="LevelTwoDiagnostics.cs" />
     <Compile Include="LevelZeroDiagnostics.cs" />
     <Compile Include="SpatialAccuracyMap.cs" />
     <Compile Include="SpatialJitterMap.cs" />

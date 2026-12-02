@@ -1,0 +1,609 @@
+using System;
+using System.Collections.Generic;
+using Windows.Foundation;
+using Windows.UI;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Shapes;
+
+namespace EyeGazeApiViability
+{
+    public sealed partial class LevelOnePreview
+    {
+        private readonly LevelTwoDiagnostics levelTwoStats = new LevelTwoDiagnostics();
+        private Grid levelTwoPanel;
+        private Canvas levelTwoField, shuffleTable;
+        private Button levelTwoBack;
+        private Button[] levelTwoBackButtons;
+        private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower, levelTwoHeading;
+        private Viewbox levelTwoInstructionsView;
+        private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
+        private const int LevelTwoHoldMilliseconds = 2000;
+        private const int LevelTwoCancelMilliseconds = 1500;
+        private const int LevelTwoRepeatMilliseconds = 1000;
+        private const double LevelTwoRepeatDiameter = 160;
+        private int CurrentDwellLimit { get { return dwellStage == 0 || dwellStage == 3 ? LevelTwoHoldMilliseconds : dwellStage == 1 ? LevelTwoCancelMilliseconds : LevelTwoRepeatMilliseconds; } }
+        private const int LevelTwoGridCount = SpatialAccuracyMap.Rows * SpatialAccuracyMap.Columns;
+        private readonly List<int> dwellCells = new List<int>();
+        private readonly TrainingTargetMeasurement dwellTargetMeasurement = new TrainingTargetMeasurement(LevelTwoHoldMilliseconds);
+        private readonly LevelOneTargetDiagnostics dwellTargetSkills = new LevelOneTargetDiagnostics("EyeGazeTrainer.LevelTwo.TargetSessions.2000ms.V1");
+        private DateTimeOffset dwellNextAt, dwellShownAt, dwellRawStarted, dwellRawLast;
+        private double? dwellArrival;
+        private bool dwellTrialGap, dwellRawFailed, dwellRawComplete;
+        private int dwellCell = -1;
+        private Point? dwellPreviousCenter;
+        private int dwellDirection;
+        private DispatcherTimer levelTwoTimer;
+        private int dwellStage, dwellTrial, shuffleScore, shuffleMarker;
+        private readonly Queue<int> pendingDwellCells = new Queue<int>();
+        private readonly HashSet<int> failedDwellCells = new HashSet<int>();
+        private bool repeatReleased;
+        private int DwellStageTargetCount { get { return dwellStage == 0 ? LevelTwoGridCount : dwellStage == 2 ? 15 : 10; } }
+        private bool dwellReady, dwellNeedsAway, dwellRetry, mouseInside;
+        private DateTimeOffset dwellStart, dwellFirst, dwellLast, dwellOutside, puckStart;
+        private DateTimeOffset dwellRearmOutside;
+        private bool dwellRepeatReleasePending;
+        private const int RepeatReturnStableMilliseconds = 150;
+        private DateTimeOffset repeatReturnInside;
+        private double releasePower, puckEnd;
+        private bool shuffleSuccessPending, shuffleMistakePending;
+        private Point dwellCenter;
+        private bool dwellMeasured { get { return live && !mouseOnlyFallback; } }
+        private static SolidColorBrush DwellBrush(Color c) { return new SolidColorBrush(c); }
+        private TextBlock DwellText(double size, Color c)
+        {
+            return new TextBlock { FontFamily = new FontFamily("Comic Sans MS"), FontWeight = Windows.UI.Text.FontWeights.Bold,
+                Foreground = DwellBrush(c), FontSize = size, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+        }
+        private void BuildLevelTwo()
+        {
+            if (levelTwoPanel != null) return;
+            levelTwoPanel = new Grid { Background = DwellBrush(Colors.Black), Visibility = Visibility.Collapsed };
+            levelTwoField = new Canvas { Background = DwellBrush(Colors.Black) };
+            levelTwoPanel.Children.Add(levelTwoField);
+            levelTwoField.SizeChanged += (a,b) => LayoutLevelTwo();
+            levelTwoHeading = new TextBlock { Style = (Style)Resources["InstructionTitleStyle"] };
+            levelTwoWords = new TextBlock { Style = (Style)Resources["InstructionBodyStyle"] };
+            var instructionsStack = new StackPanel { Width = 1100, Spacing = 22 };
+            instructionsStack.Children.Add(levelTwoHeading);
+            instructionsStack.Children.Add(levelTwoWords);
+            levelTwoInstructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
+                Margin = new Thickness(80,120,80,40), IsHitTestVisible = false, Child = instructionsStack,
+                Visibility = Visibility.Collapsed };
+            levelTwoPanel.Children.Add(levelTwoInstructionsView);
+            levelTwoStatus = DwellText(23, Colors.Gold);
+            levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
+            levelTwoStatus.Margin = new Thickness(180,20,20,0);
+            levelTwoPanel.Children.Add(levelTwoStatus);
+            levelTwoTarget = new Ellipse { Width = 112, Height = 112, Fill = DwellBrush(Color.FromArgb(255,38,91,150)),
+                Stroke = DwellBrush(Colors.Gold), StrokeThickness = 3, Visibility = Visibility.Collapsed };
+            levelTwoField.Children.Add(levelTwoTarget);
+            levelTwoBullseye = new Ellipse { Width = 14, Height = 14, Fill = DwellBrush(Colors.White), Stroke = DwellBrush(Color.FromArgb(255,13,37,59)), StrokeThickness = 2, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            levelTwoField.Children.Add(levelTwoBullseye);
+            levelTwoPower = DwellText(15, Colors.White);
+            levelTwoField.Children.Add(levelTwoPower);
+            shuffleTable = new Canvas { Width = 300, Height = 290, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            levelTwoField.Children.Insert(0, shuffleTable);
+            var board = new Rectangle { Width = 300, Height = 290, Fill = DwellBrush(Color.FromArgb(255,207,171,112)),
+                Stroke = DwellBrush(Color.FromArgb(255,99,62,33)), StrokeThickness = 8 };
+            shuffleTable.Children.Add(board);
+            for (int i = 0; i < 3; i++)
+            {
+                var line = new Line { X1 = 9, X2 = 291, Y1 = 40 + i*30, Y2 = 40 + i*30, Stroke = DwellBrush(Colors.SaddleBrown), StrokeThickness = 2 };
+                shuffleTable.Children.Add(line);
+                var label = DwellText(17, Colors.Black); label.Text = (3-i).ToString();
+                Canvas.SetLeft(label, 22); Canvas.SetTop(label, 16+i*30); shuffleTable.Children.Add(label);
+            }
+            shufflePuck = new Ellipse { Width = 28, Height = 28, Fill = DwellBrush(Colors.DodgerBlue), Stroke = DwellBrush(Colors.White), StrokeThickness = 2 };
+            Canvas.SetLeft(shufflePuck, 136); shuffleTable.Children.Add(shufflePuck);
+            levelTwoBack = new Button { Content = "BACK", Style = (Style)Resources["DangerGazeButton"], MinWidth = 155, MinHeight = 86,
+                FontSize = 22, FontWeight = Windows.UI.Text.FontWeights.Bold, Padding = new Thickness(16,12,16,12),
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(20,16,0,0) };
+            levelTwoBack.Click += OnBackToLevels;
+            levelTwoPanel.Children.Add(levelTwoBack);
+            levelTwoBackButtons = new[] { levelTwoBack };
+            RootLayout.Children.Insert(RootLayout.Children.IndexOf(CursorOverlay), levelTwoPanel);
+            levelTwoTarget.PointerEntered += (a,b) => { if (!live) mouseInside = true; };
+            levelTwoTarget.PointerExited += (a,b) => { if (!live) mouseInside = false; };
+            levelTwoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+            levelTwoTimer.Tick += LevelTwoTick;
+        }
+        private void StartLevelTwo()
+        {
+            BuildLevelTwo();
+            ShowScreen(AppScreen.LevelTwo);
+            levelTwoStats.Begin();
+            dwellCells.Clear();
+            for (int i = 0; i < LevelTwoGridCount; i++) dwellCells.Add(i);
+            for (int i = dwellCells.Count - 1; i > 0; i--) { int j = placementRandom.Next(i+1); int a = dwellCells[i]; dwellCells[i] = dwellCells[j]; dwellCells[j] = a; }
+            dwellTargetSkills.BeginRound();
+            dwellPreviousCenter = null; dwellNextAt = default(DateTimeOffset);
+            dwellStage = 0; dwellTrial = 0; shuffleScore = 0; shuffleMarker = -1;
+            levelTwoTimer.Start();
+            // Start each replay with a fresh, noninteractive overview.
+            dwellReady = false;
+            ResetLevelTwoHold();
+            targetDwellWheel.SetReleaseMarker(null);
+            levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
+            shuffleTable.Visibility = levelTwoStatus.Visibility = Visibility.Collapsed;
+            levelTwoPower.Text = "";
+            SetLevelTwoBackPosition(false);
+            const string overview = "Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.";
+            ShowLevelTwoInstructions("LEVEL 2 — DWELL CONTROL", overview);
+            NarrateSkippableInstruction(overview, AppScreen.LevelTwo, levelTwoBack, BeginDwellStage, 20000);
+        }
+        private void StopLevelTwo()
+        {
+            if (levelTwoTimer != null) levelTwoTimer.Stop();
+            dwellReady = false; mouseInside = false; shuffleSuccessPending = shuffleMistakePending = false; puckStart = dwellNextAt = default(DateTimeOffset);
+            dwellTargetMeasurement.CancelHold();
+            ResetLevelTwoHold();
+            if (targetDwellWheel != null) targetDwellWheel.SetReleaseMarker(null);
+            if (currentScreen == AppScreen.LevelTwo) StopLessonNarration();
+        }
+        private void ResetLevelTwoHold()
+        {
+            virtualTargetHold = null;
+            dwellStart = dwellOutside = dwellLast = dwellRearmOutside = repeatReturnInside = default(DateTimeOffset);
+            dwellRepeatReleasePending = false;
+            dwellTargetMeasurement.CancelHold();
+            if (targetDwellWheel != null) targetDwellWheel.Hide();
+        }
+        private void InterruptLevelTwoTracking()
+        {
+            bool requiredRelease = dwellRepeatReleasePending;
+            if (dwellStage == 0) dwellTrialGap = true;
+            ResetLevelTwoHold();
+            dwellFirst = default(DateTimeOffset);
+            dwellNeedsAway = true;
+            dwellRepeatReleasePending = requiredRelease;
+            if (dwellStage == 2) repeatReleased = false;
+        }
+        private void ShowLevelTwoInstructions(string title, string words)
+        {
+            HideSessionProgress();
+            SetLevelTwoBackPosition(false);
+            levelTwoHeading.Text = title;
+            levelTwoWords.Text = words;
+            levelTwoInstructionsView.Visibility = Visibility.Visible;
+            levelTwoStatus.Visibility = Visibility.Collapsed;
+        }
+        private void BeginDwellStage()
+        {
+            dwellReady = false; dwellTrial = 0;
+            pendingDwellCells.Clear(); failedDwellCells.Clear(); repeatReleased = false;
+            if (dwellStage != 3)
+            {
+                var order = new List<int>(dwellCells);
+                for (int i = order.Count - 1; i > 0; i--) { int j = placementRandom.Next(i+1); int v = order[i]; order[i] = order[j]; order[j] = v; }
+                for (int i = 0; i < DwellStageTargetCount; i++) pendingDwellCells.Enqueue(order[i]);
+            }
+            dwellFirst = default(DateTimeOffset); dwellRetry = false;
+            ResetLevelTwoHold(); targetDwellWheel.SetReleaseMarker(null);
+            levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
+            levelTwoPower.Text = "";
+            shuffleTable.Visibility = Visibility.Collapsed;
+            // Each practice starts with its learning purpose and specific action.
+            string[] prompts = {
+                "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
+                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, that circle will return at the end.",
+                "This practice teaches you to cancel a selection and then deliberately complete it. Look at the center of the circle until the timer starts, then look away before it fills. Return to the same circle and hold your gaze for one full second until it is selected. Complete this sequence at each of fifteen locations. If you make a mistake, that location returns at the end and you start the sequence again.",
+                "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck."
+            };
+            string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
+            ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
+            levelTwoStatus.Text = "";
+            NarrateSkippableInstruction(prompts[dwellStage], AppScreen.LevelTwo, levelTwoBack, () =>
+            {
+                levelTwoInstructionsView.Visibility = Visibility.Collapsed;
+                PlayPracticeStart();
+                if (dwellStage == 3)
+                {
+                    shuffleTable.Visibility = Visibility.Visible;
+                    levelTwoStatus.Visibility = Visibility.Visible;
+                }
+                PresentDwellTarget();
+            }, 18000);
+        }
+        private void LayoutLevelTwo()
+        {
+            if (levelTwoField == null) return;
+            double w = levelTwoField.ActualWidth, h = levelTwoField.ActualHeight;
+            if (w < 240 || h < 240) return;
+            if (dwellStage == 3)
+            {
+                double scale = Math.Min(1, Math.Max(.35,(h-215)/290));
+                shuffleTable.RenderTransform = new ScaleTransform { ScaleX = scale, ScaleY = scale };
+                Canvas.SetLeft(shuffleTable, (w-300*scale)/2); Canvas.SetTop(shuffleTable, 75);
+                dwellCenter = new Point(w/2, h-75);
+            }
+            else if (dwellStage == 0 && dwellCell >= 0)
+            {
+                int col = dwellCell % SpatialAccuracyMap.Columns, row = dwellCell / SpatialAccuracyMap.Columns;
+                dwellCenter = new Point((col + .5)*w/SpatialAccuracyMap.Columns, (row + .5)*h/SpatialAccuracyMap.Rows);
+                levelTwoStatus.VerticalAlignment = row == 0 ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+                levelTwoStatus.Margin = new Thickness(20,16,20,16);
+            }
+            else dwellCenter = new Point(Clamp(dwellCenter.X, 90, w-90), Clamp(dwellCenter.Y, 145, h-85));
+            // Nominal 160 DIP; fit inside each grid cell on smaller displays.
+            double size = dwellStage == 3 ? 64 : dwellStage == 0 ?
+                Math.Min(160, Math.Min(w/SpatialAccuracyMap.Columns, h/SpatialAccuracyMap.Rows)-12) :
+                dwellStage == 2 ? Math.Min(LevelTwoRepeatDiameter, Math.Min(w-24, h-158)) : 112;
+            size = Math.Max(24, size);
+            // All three practice sessions share the same corner avoidance.
+            // Include the visible radial dwell wheel and assisted hit region.
+            double radius = Math.Max(size/2 + 8, Math.Max(46, size/2 * gazeProfile.HitBoxScale));
+            double backWidth = Math.Max(levelTwoBack.ActualWidth, levelTwoBack.MinWidth);
+            double backHeight = Math.Max(levelTwoBack.ActualHeight, levelTwoBack.MinHeight);
+            bool overlapsLeft = dwellCenter.Y - radius < 16 + backHeight + 4 &&
+                dwellCenter.X - radius < 20 + backWidth + 4;
+            SetLevelTwoBackPosition(dwellStage != 3 &&
+                levelTwoInstructionsView.Visibility != Visibility.Visible && overlapsLeft);
+            levelTwoTarget.Width = levelTwoTarget.Height = size;
+            Canvas.SetLeft(levelTwoTarget, dwellCenter.X-size/2); Canvas.SetTop(levelTwoTarget, dwellCenter.Y-size/2);
+            Canvas.SetLeft(levelTwoBullseye, dwellCenter.X-7); Canvas.SetTop(levelTwoBullseye, dwellCenter.Y-7);
+            levelTwoPower.Width = size; Canvas.SetLeft(levelTwoPower, dwellCenter.X-size/2);
+            Canvas.SetTop(levelTwoPower, dwellCenter.Y-10);
+            gazeButtonBounds.Clear();
+        }
+        // Moving a control invalidates an in-progress gaze selection, even when its size is unchanged.
+        private void SetLevelTwoBackPosition(bool right)
+        {
+            var alignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (levelTwoBack.HorizontalAlignment == alignment) return;
+            levelTwoBack.HorizontalAlignment = alignment;
+            levelTwoBack.Margin = right ? new Thickness(0,16,20,0) : new Thickness(20,16,0,0);
+            gazeButtonBounds.Remove(levelTwoBack);
+            if (gazeControlTarget == levelTwoBack)
+            {
+                gazeControlTarget = null; gazeControlTriggered = false; buttonDwellWheel.Hide();
+            }
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
+        }
+        private void UpdateLevelTwoProgress()
+        {
+            if (dwellStage == 0) ShowSessionProgress(dwellTrial, LevelTwoGridCount);
+            else if (dwellStage == 2) ShowSessionProgress(dwellTrial, 15);
+            else ShowSessionProgress(dwellTrial, 10);
+        }
+        private void PresentDwellTarget()
+        {
+            ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellRetry = false;
+            dwellNeedsAway = true; dwellReady = true; mouseInside = false;
+            UpdateLevelTwoProgress();
+            double w = levelTwoField.ActualWidth, h = levelTwoField.ActualHeight;
+            repeatReleased = false;
+            if (dwellStage != 3)
+            {
+                if (pendingDwellCells.Count == 0) { dwellReady = false; return; }
+                dwellCell = pendingDwellCells.Dequeue();
+                int col = dwellCell % SpatialAccuracyMap.Columns, row = dwellCell / SpatialAccuracyMap.Columns;
+                // Stable grid locations; retries revisit the exact same location.
+                dwellCenter = new Point(90 + (w-180)*col/(SpatialAccuracyMap.Columns-1),
+                    145 + (h-230)*row/(SpatialAccuracyMap.Rows-1));
+            }
+            else
+            {
+                int previous = shuffleMarker;
+                do { shuffleMarker = placementRandom.Next(25,86); } while (shuffleMarker == previous);
+                targetDwellWheel.SetReleaseMarker(shuffleMarker/100.0);
+                Canvas.SetTop(shufflePuck, 250);
+                levelTwoPower.Text = "SHOOT";
+            }
+            LayoutLevelTwo();
+            levelTwoTarget.Visibility = Visibility.Visible;
+            levelTwoBullseye.Visibility = dwellStage != 3 ? Visibility.Visible : Visibility.Collapsed;
+            if (dwellStage == 0)
+            {
+                dwellShownAt = DateTimeOffset.UtcNow;
+                dwellTargetMeasurement.BeginTarget(dwellShownAt);
+                dwellArrival = null; dwellTrialGap = dwellRawFailed = dwellRawComplete = false;
+                dwellRawStarted = dwellRawLast = default(DateTimeOffset);
+                dwellDirection = -1;
+                if (dwellPreviousCenter.HasValue)
+                {
+                    var prev = dwellPreviousCenter.Value;
+                    dwellDirection = ((int)Math.Round(Math.Atan2(dwellCenter.Y-prev.Y, dwellCenter.X-prev.X)/(Math.PI/4))+8)%8;
+                }
+                dwellPreviousCenter = dwellCenter;
+                // After the blank interval a newly presented target can start immediately.
+                dwellNeedsAway = false;
+            }
+            else
+            {
+                levelTwoStatus.VerticalAlignment = VerticalAlignment.Top;
+                levelTwoStatus.Margin = new Thickness(180,20,20,0);
+            }
+            levelTwoStatus.Text = dwellStage == 3 ? "Score " + shuffleScore : "";
+            if (dwellStage == 3) DrawDwellRing(0);
+        }
+        private void DrawDwellRing(double progress)
+        {
+            Point center = levelTwoField.TransformToVisual(CursorOverlay).TransformPoint(dwellCenter);
+            targetDwellWheel.PresentAt(center, progress);
+        }
+        private void ProcessLevelTwoSample(Point filtered, Point raw, DateTimeOffset now)
+        {
+            if (!dwellReady || puckStart != default(DateTimeOffset)) return;
+            Point local = TransformToVisual(levelTwoField).TransformPoint(filtered);
+            Point origin = levelTwoField.TransformToVisual(this).TransformPoint(dwellCenter);
+            bool inside = AdaptiveHitTesting.ContainsCircle(local, dwellCenter, levelTwoTarget.Width, gazeProfile.HitBoxScale);
+            if (VirtualEligible && !dwellNeedsAway)
+            {
+                var kind = dwellStage == 1 || (dwellStage == 2 && !repeatReleased) ? VirtualGazeRecommendations.Kind.Cancel :
+                    dwellStage == 3 ? VirtualGazeRecommendations.Kind.Release : VirtualGazeRecommendations.Kind.Target;
+                int limit = CurrentDwellLimit;
+                ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside);
+            }
+            if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
+            if (dwellStage != 3) ObserveJitterAssistance(inside ? levelTwoTarget : null, raw, filtered, now);
+            ProcessDwellInside(inside, now);
+        }
+        private void ProcessDwellInside(bool inside, DateTimeOffset now)
+        {
+            if (dwellLast != default(DateTimeOffset) && (now-dwellLast).TotalMilliseconds > 500)
+            {
+                if (dwellStage == 0) dwellTrialGap = true;
+                bool requiredRelease = dwellRepeatReleasePending;
+                ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellNeedsAway = true;
+                dwellRepeatReleasePending = requiredRelease;
+                if (dwellStage == 2) repeatReleased = false;
+            }
+            dwellLast = now;
+            if (dwellNeedsAway)
+            {
+                // A completed repeat selection requires an intentional release.
+                // Confirm outside gaze for 120 ms so a boundary flicker cannot
+                // prematurely rearm the target and turn the release into a miss.
+                if (dwellRepeatReleasePending)
+                {
+                    if (inside) dwellRearmOutside = default(DateTimeOffset);
+                    else
+                    {
+                        if (dwellRearmOutside == default(DateTimeOffset)) dwellRearmOutside = now;
+                        if ((now - dwellRearmOutside).TotalMilliseconds >= 120)
+                        {
+                            dwellRepeatReleasePending = false;
+                            dwellNeedsAway = false;
+                            dwellRearmOutside = default(DateTimeOffset);
+                        }
+                    }
+                }
+                else if (!inside) dwellNeedsAway = false;
+                return;
+            }
+            if (inside)
+            {
+                dwellOutside = default(DateTimeOffset);
+                // A brief pass back across the circle while looking away is
+                // not a new deliberate selection. Require stable re-entry
+                // before arming another repeat hold; credit that time to dwell.
+                if (dwellStage == 2 && dwellStart == default(DateTimeOffset))
+                {
+                    if (repeatReturnInside == default(DateTimeOffset)) repeatReturnInside = now;
+                    if ((now - repeatReturnInside).TotalMilliseconds < RepeatReturnStableMilliseconds) return;
+                    dwellStart = repeatReturnInside;
+                    if (dwellFirst == default(DateTimeOffset)) dwellFirst = dwellStart;
+                }
+                if (dwellStart == default(DateTimeOffset))
+                {
+                    dwellStart = now;
+                    if (dwellFirst == default(DateTimeOffset)) dwellFirst = now;
+                }
+                double ms = (now-dwellStart).TotalMilliseconds;
+                if (dwellStage == 3)
+                {
+                    double phase = ms % 6000;
+                    DrawDwellRing((phase <= 3000 ? phase : 6000-phase)/3000);
+                    return;
+                }
+                double progress = ms / CurrentDwellLimit;
+                DrawDwellRing(progress);
+                if (progress < 1) return;
+                virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
+                if (dwellStage == 1 || (dwellStage == 2 && !repeatReleased))
+                {
+                    PlayPracticeMistake();
+                    if (dwellMeasured) { levelTwoStats.Add(3,0,1); levelTwoStats.Add(5,1,1); }
+                    if (dwellStage == 2 && dwellMeasured) levelTwoStats.Add(4,0,1);
+                    QueueFailedDwellTarget();
+                }
+                else
+                {
+                    PlayPracticeSuccess();
+                    if (dwellMeasured)
+                    {
+                        levelTwoStats.Add(0,1,1); levelTwoStats.Add(2,0,1);
+                        levelTwoStats.Add(1,(now-dwellFirst).TotalMilliseconds,1);
+                        if (dwellStage == 0) RecordDwellTargetSkills(now);
+                        if (dwellStage == 2) levelTwoStats.Add(4,1,1);
+                    }
+                    AdvanceDwellTrial();
+                }
+                return;
+            }
+            if (dwellStart == default(DateTimeOffset)) { repeatReturnInside = default(DateTimeOffset); return; }
+            if (dwellOutside == default(DateTimeOffset)) dwellOutside = now;
+            if ((now-dwellOutside).TotalMilliseconds < 120) return;
+            double held = (dwellOutside-dwellStart).TotalMilliseconds;
+            virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible && held>=150);
+            if (dwellStage == 3)
+            {
+                double phase = held % 6000;
+                releasePower = (phase <= 3000 ? phase : 6000-phase)/30;
+                ShootShufflePuck(now); return;
+            }
+            ResetLevelTwoHold();
+            if (dwellStage == 2 && !repeatReleased && held >= RepeatReturnStableMilliseconds && held < LevelTwoRepeatMilliseconds)
+            {
+                // Correct first partial dwell and look-away. No sound and no progress yet.
+                repeatReleased = true;
+                dwellFirst = default(DateTimeOffset);
+                if (dwellMeasured) { levelTwoStats.Add(3,1,1); levelTwoStats.Add(5,0,1); }
+                return;
+            }
+            if (dwellStage == 1 && held >= 150 && held < LevelTwoCancelMilliseconds)
+            {
+                PlayPracticeSuccess();
+                if (dwellMeasured) { levelTwoStats.Add(3,1,1); levelTwoStats.Add(5,0,1); }
+                AdvanceDwellTrial();
+            }
+            else
+            {
+                if (held >= 150 || dwellStage == 2)
+                {
+                    PlayPracticeMistake();
+                    if (dwellMeasured)
+                    {
+                        if (dwellStage == 1) levelTwoStats.Add(3,0,1);
+                        else { levelTwoStats.Add(0,0,1); levelTwoStats.Add(2,1,1); }
+                        if (dwellStage == 2) levelTwoStats.Add(4,0,1);
+                    }
+                    QueueFailedDwellTarget();
+                }
+                else dwellFirst = default(DateTimeOffset);
+            }
+        }
+        private void QueueFailedDwellTarget()
+        {
+            failedDwellCells.Add(dwellCell);
+            pendingDwellCells.Enqueue(dwellCell);
+            ScheduleDwellTarget();
+        }
+        private void ScheduleDwellTarget()
+        {
+            dwellReady = false;
+            ResetLevelTwoHold();
+            repeatReleased = false;
+            levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
+            dwellNextAt = DateTimeOffset.UtcNow.AddMilliseconds(500);
+        }
+        private void AdvanceDwellTrial()
+        {
+            dwellReady = false; ResetLevelTwoHold();
+            dwellTrial++;
+            UpdateLevelTwoProgress();
+            if (pendingDwellCells.Count > 0)
+            {
+                ScheduleDwellTarget();
+                if (dwellStage == 0 && dwellTrial % 10 == 0)
+                    _ = NarrateLessonAsync(ChooseEncouragement("L2-targets", "Nice work! Keep going at your own pace.", "Great progress! Focus on the center.", "You're doing well. Take your time."), AppScreen.LevelTwo, null);
+                return;
+            }
+            if (dwellStage == 0 && dwellMeasured) dwellTargetSkills.CompleteRound();
+            // Every completed practice session gets one completion cue, irrespective of accuracy.
+            PlayPracticeCompletion();
+            if (dwellStage == 2)
+            {
+                if (dwellMeasured) { levelTwoStats.Complete(); trainingProgress.MarkCompleted(2); trainingReport.RecordCompletedRun(); }
+                UpdateLevelBadges();
+            }
+            dwellStage++;
+            BeginDwellStage();
+        }
+        // Separate comparable 2000 ms target sessions from Level 1's 500 ms rounds.
+        // Raw gaze is retained only in the in-memory shared measurement helper.
+        private void ObserveDwellTargetSkills(Point raw, Point filteredLocal, bool assistedInside, DateTimeOffset now)
+        {
+            Point rawLocal = TransformToVisual(levelTwoField).TransformPoint(raw);
+            bool rawInside = AdaptiveHitTesting.ContainsCircle(rawLocal, dwellCenter, levelTwoTarget.Width, 1);
+            if (dwellRawLast != default(DateTimeOffset) && (now-dwellRawLast).TotalMilliseconds > 300)
+            {
+                dwellTrialGap = true;
+                dwellRawStarted = default(DateTimeOffset);
+                dwellTargetMeasurement.CancelHold();
+            }
+            dwellRawLast = now;
+            if (rawInside)
+            {
+                if (!dwellArrival.HasValue) dwellArrival = (now-dwellShownAt).TotalSeconds;
+                if (dwellRawStarted == default(DateTimeOffset)) dwellRawStarted = now;
+                if (!dwellRawFailed && (now-dwellRawStarted).TotalMilliseconds >= LevelTwoHoldMilliseconds) dwellRawComplete = true;
+            }
+            else
+            {
+                if (dwellRawStarted != default(DateTimeOffset) && (now-dwellRawStarted).TotalMilliseconds >= 150 && !dwellRawComplete) dwellRawFailed = true;
+                dwellRawStarted = default(DateTimeOffset);
+            }
+            dwellTargetMeasurement.Observe(rawLocal, now, assistedInside && !dwellNeedsAway);
+        }
+
+        private void RecordDwellTargetSkills(DateTimeOffset now)
+        {
+            TargetPerformance performance = null;
+            try { performance = dwellTargetMeasurement.Measure(dwellCenter, levelTwoTarget.Width/2, now); }
+            catch (InvalidOperationException) { }
+            double? jitter = performance != null && performance.JitterViewUnits.HasValue && displayScale != null
+                ? (double?)displayScale.ToMillimeters(performance.JitterViewUnits.Value) : null;
+            dwellTargetSkills.RecordTarget(dwellCell, dwellDirection, dwellTrialGap ? null : dwellArrival,
+                !dwellTrialGap, dwellRawComplete && !failedDwellCells.Contains(dwellCell), performance, jitter);
+            if (performance == null) return;
+            // Precision and jitter are compatible shared observations. Do not
+            // mix duration-dependent speed/hold scores into Level 1 history.
+            Point center = levelTwoField.TransformToVisual(RootLayout).TransformPoint(dwellCenter);
+            spatialAccuracy.Record(center, RootLayout.ActualWidth, RootLayout.ActualHeight, performance.Precision);
+            RecordMeasuredJitter(center, performance);
+            trainingReport.RecordAccuracy(performance.Precision);
+            ApplyAdaptiveSmoothingAndRecord();
+            UpdateAccuracyDisplay();
+        }
+
+        private void ShootShufflePuck(DateTimeOffset now)
+        {
+            // SHOOT is an action button, not a training target; sound only at release.
+            selectionSound.Play();
+            double error = releasePower-shuffleMarker, abs = Math.Abs(error);
+            int points = abs <= 3 ? 3 : abs <= 7 ? 2 : abs <= 12 ? 1 : 0;
+            shuffleScore += points;
+            shuffleSuccessPending = points > 0;
+            shuffleMistakePending = points == 0;
+            puckEnd = error > 12 ? -35 : points == 3 ? 22 : points == 2 ? 52 : points == 1 ? 82 : 145;
+            puckStart = now; dwellReady = false; ResetLevelTwoHold();
+            levelTwoTarget.Visibility = Visibility.Collapsed; levelTwoPower.Text = "";
+            levelTwoStatus.Text = (points == 3 ? "Perfect!" : points == 2 ? "Great!" : points == 1 ? "Good!" : error > 0 ? "Too far" : "Too short") +
+                "   ·   +" + points + "   ·   Score " + shuffleScore;
+        }
+        private void LevelTwoTick(object sender, object args)
+        {
+            if (currentScreen != AppScreen.LevelTwo || stopping || exitRequested) return;
+            var now = DateTimeOffset.UtcNow;
+            if (puckStart != default(DateTimeOffset))
+            {
+                double t = Math.Min(1,(now-puckStart).TotalMilliseconds/1400);
+                Canvas.SetTop(shufflePuck, 250+(puckEnd-250)*(1-Math.Pow(1-t,2)));
+                if (t < 1) return;
+                if (shuffleSuccessPending) { shuffleSuccessPending = false; PlayPracticeSuccess(); }
+                if (shuffleMistakePending) { shuffleMistakePending = false; PlayPracticeMistake(); }
+                if ((now-puckStart).TotalMilliseconds < 2200) return;
+                puckStart = default(DateTimeOffset);
+                dwellTrial++;
+                UpdateLevelTwoProgress();
+                if (dwellTrial < 10) { PresentDwellTarget(); return; }
+                levelTwoStats.SaveBest(shuffleScore);
+                PlayPracticeCompletion();
+                shuffleTable.Visibility = Visibility.Collapsed;
+                ShowLevelTwoInstructions("ROUND COMPLETE", "Great job!\nScore: " + shuffleScore + " / 30\nPersonal best: " + levelTwoStats.Best);
+                targetDwellWheel.SetReleaseMarker(null);
+                return;
+            }
+            if (dwellNextAt != default(DateTimeOffset) && now >= dwellNextAt)
+            {
+                dwellNextAt = default(DateTimeOffset); PresentDwellTarget();
+            }
+            if (!dwellReady) return;
+            if (!live) ProcessDwellInside(mouseInside,now);
+            else if (dwellLast != default(DateTimeOffset) && (now-dwellLast).TotalMilliseconds > 500)
+            {
+                bool requiredRelease = dwellRepeatReleasePending;
+                ResetLevelTwoHold(); dwellFirst = default(DateTimeOffset); dwellNeedsAway = true;
+                dwellRepeatReleasePending = requiredRelease;
+                if (dwellStage == 2) repeatReleased = false;
+                if (dwellStage == 3) DrawDwellRing(0);
+            }
+        }
+    }
+}

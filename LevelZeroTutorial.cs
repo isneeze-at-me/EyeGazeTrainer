@@ -278,6 +278,7 @@ namespace EyeGazeApiViability
         // Display the instruction text associated with narrated directions.
         private void ShowLevelZeroInstructionText(string words)
         {
+            HideSessionProgress();
             LevelZeroInstructionText.Text = words;
             LevelZeroInstructionPanel.Visibility = Visibility.Visible;
             // The guidance is a replacement for the movement drawing,
@@ -314,6 +315,7 @@ namespace EyeGazeApiViability
                     ResetMovementStep();
                     movementWaitingForInstructions = false;
                     movementInstructionSpeech = null;
+                    PlayPracticeStart();
                 }
                 if (levelZeroStageWaitingForInstructions &&
                     words == levelZeroStageInstructionSpeech)
@@ -464,6 +466,7 @@ namespace EyeGazeApiViability
                         ResetMovementStep();
                         movementWaitingForInstructions = false;
                         movementInstructionSpeech = null;
+                        PlayPracticeStart();
                         HideLevelZeroInstructionText();
                         UpdateLevelZeroMovementGuide();
                     }
@@ -804,6 +807,7 @@ namespace EyeGazeApiViability
             // No movement evidence or active time counts until the full
             // instructions for THIS step have finished playing.
             if (movementWaitingForInstructions) return;
+            ShowSessionProgress(Math.Min(14.9, movementStep == MovementStep.Discover ? discoveryMotionSeconds : stepMotionSeconds), 15);
             // Free exploration uses a longer measurement window so genuine
             // slow gaze travel can accumulate past the noise threshold.
             // Directional lessons classify a longer sweep, not a noisy
@@ -884,8 +888,11 @@ namespace EyeGazeApiViability
                 stepTravel += displacement;
                 RecordLevelZeroCorrectMovement(dt);
                 if (discoveryMotionSeconds >= 15.0 && stepTravel >= .50)
+                {
+                    PlayPracticeSuccess();
                     NextMovementStep(MovementStep.Vertical,
                         "There you go! You're moving the cursor. Now look toward the top, then down toward the bottom. Move your eyes up and down for fifteen seconds.");
+                }
                 return;
             }
 
@@ -1078,6 +1085,7 @@ namespace EyeGazeApiViability
             if (stepMotionSeconds >= 15.0 && axisReversals >= 2 &&
                 stepTravel >= .35)
             {
+                PlayPracticeSuccess();
                 if (movementStep == MovementStep.Vertical)
                     NextMovementStep(MovementStep.Horizontal,
                         "Great work! You've completed fifteen seconds of up and down movement. Next, look left and right for fifteen seconds.");
@@ -1143,6 +1151,7 @@ namespace EyeGazeApiViability
             if (stepMotionSeconds >= 15.0 && axisReversals >= 2 &&
                 stepTravel >= .35)
             {
+                PlayPracticeSuccess();
                 if (movementStep == MovementStep.DiagonalDown)
                     NextMovementStep(MovementStep.DiagonalUp,
                         "Great work! You've completed the first diagonal. Now look from the bottom left toward the top right, then back again. Practice for fifteen seconds.");
@@ -1197,6 +1206,7 @@ namespace EyeGazeApiViability
         // Initialize the pursuit activity relative to the current cursor.
         private void BeginLevelZeroPursuitMotion()
         {
+            PlayPracticeStart();
             if (levelZeroStage != LevelZeroStage.Pursue) return;
             double w = LevelZeroCanvas.ActualWidth;
             double h = LevelZeroCanvas.ActualHeight;
@@ -1245,6 +1255,7 @@ namespace EyeGazeApiViability
             if (currentScreen != AppScreen.LevelZero || stopping || exitRequested) return;
             if (levelZeroStage != LevelZeroStage.Pursue ||
                 levelZeroStageWaitingForInstructions) return;
+            ShowSessionProgress(levelZeroPursuitInsideSeconds, 15);
             DateTimeOffset now = DateTimeOffset.UtcNow;
             // A 120/144 Hz screen must not force pursuit layout updates at
             // every refresh. Approximately 60 Hz retains smooth motion.
@@ -1363,6 +1374,7 @@ namespace EyeGazeApiViability
         private void GoToLevelZeroPursuit(bool skipped = false)
         {
             if (levelZeroStage != LevelZeroStage.Explore) return;
+            if (!skipped) PlayPracticeSuccess();
             levelZeroStage = LevelZeroStage.Pursue;
             UpdateLevelZeroMovementGuide();
             levelZeroStageStarted = DateTimeOffset.UtcNow;
@@ -1383,6 +1395,7 @@ namespace EyeGazeApiViability
         private void GoToLevelZeroSelection(bool skipped = false)
         {
             if (levelZeroStage != LevelZeroStage.Pursue) return;
+            if (!skipped) PlayPracticeSuccess();
             levelZeroStage = LevelZeroStage.Continue;
             StopLevelZeroRendering();
             levelZeroStageStarted = DateTimeOffset.UtcNow;
@@ -1409,6 +1422,7 @@ namespace EyeGazeApiViability
         private void RevealLevelZeroContinueButton()
         {
             if (levelZeroStage != LevelZeroStage.Continue) return;
+            ShowSessionProgress(0, 1);
             double w = LevelZeroPanel.ActualWidth;
             double h = LevelZeroPanel.ActualHeight;
             const double buttonW = 330, buttonH = 210;
@@ -1470,6 +1484,7 @@ namespace EyeGazeApiViability
             requireLookAwayAfterNavigation = live && best < NavigationRearmDistance * NavigationRearmDistance;
             lastActivatedGazePosition = gaze;
             LevelZeroContinueButton.Visibility = Visibility.Visible;
+            PlayPracticeStart();
         }
 
         // Restart the introduction through the replay action.
@@ -1502,6 +1517,8 @@ namespace EyeGazeApiViability
                 levelZeroStage != LevelZeroStage.Continue ||
                 levelZeroFinishAfterSpeech || stopping || exitRequested) return;
 
+            ShowSessionProgress(1, 1);
+            PlayPracticeCompletion();
             // Selecting Home completes the introduction. Show and speak the
             // congratulations before automatically opening the Level Menu.
             // There is no additional button or caregiver action.

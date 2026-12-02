@@ -1,0 +1,5 @@
+# Shared practice and mini-game progress
+
+One root-level noninteractive 6 DIP bottom strip (#69E6FF fill, #263747 track) replaces the Level 1-specific strip. Future activities call ShowSessionProgress(completed,total) and HideSessionProgress() for instructions or transitions; no per-level UI duplication. Screen changes hide/reset the strip. Resize renders stored fraction, independent of the current task.
+
+Level 0: credited movement time or pursuit time toward 15 seconds (movement stays below full until criteria are met); Home is binary selection. Instructions hide the strip. Level 1: 35 targets and ten answered trivia questions, irrespective of correctness. Level 2: 35 holds, ten cancellation trials regardless of outcome, 15 repeat selections, ten finished shuffleboard shots regardless of score. Each practice/game starts at zero. Existing scores, correctness feedback and spoken question numbering remain. No change to scoring, dwell, timers, target geometry or diagnostics. Numeric visible question/shot counters removed in favor of shared strip. Windows build and hardware visual checks pending.

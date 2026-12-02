@@ -1,0 +1,40 @@
+# Level 1 and Level 2 guided instruction scripts
+
+Implemented on Test; Windows compilation and PCEye 5 narration/layout checks pending.
+
+## Level 1 overview
+Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.
+
+## Level 1 target practice
+This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.
+
+## Trivia bonus
+Trivia time! This bonus round lets you practice using your new targeting skills to choose between two buttons. Look at TRUE or FALSE to answer each of the ten fun facts. Focus on the center of your chosen button until it is selected.
+
+## Level 2 overview
+Welcome to Level 2. The goal is to gain control over when you make a selection. You will practice holding your gaze to select, looking away to cancel, and returning to select again. These skills help you make intentional choices and avoid unwanted selections in everyday eye-gaze applications.
+
+## Level 2 practice sessions
+### Hold and Select
+This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.
+
+### Cancel a Selection
+This practice teaches you how to stop an unwanted selection before it happens. Look at the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes.
+
+### Release and Repeat
+This practice teaches you to release and select the same button again without accidental repeat selections. Look at the circle until it is selected, look away, then return to select it again. Select each circle three times.
+
+### Shuffleboard bonus
+Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck.
+
+## Presentation
+The same script is displayed and narrated; the overview and practice instructions advance automatically after narration and a minimum reading period (20 seconds for the overview, 16–18 for practice). No new gaze selection is required. The instructions disappear before practice begins; coaching, scoring, dwell thresholds and bonus mechanics are unchanged. Text retains existing high-contrast colors and font, with down-only scaling for small windows. Verify navigation/replay, speech failure fallback, and small-display text legibility.
+
+## Unified presentation revision
+All seven Level 1/2 overview, practice and bonus instruction screens use shared 64 DIP gold title and 42 DIP cyan body styles, identical 1100 DIP design width, 22 DIP spacing and down-only scaling with room for a common upper-left Back button. Back is available during narration using native click or shared gaze selection and returns to the level menu; existing narration cancellation prevents stale practice start. The trivia overlay is inside the bonus panel, behind its Back control. Level 2 hides instruction headings and body during practice. Scripts and timing unchanged. Verify layout and Back during each introduction on Windows/PCEye 5.
+
+## Skip instruction revision
+All seven Level 1/2 instructional pages with Back controls now use SKIP instead. Native click and existing gaze dwell share the same action, which consumes the pending instruction continuation, cancels speech and advances immediately to the next instruction page or active practice/game. Automatic narration completion uses the same continuation and restores Back. A fresh gaze movement is required after the transition to prevent a held gaze from skipping another page or activating Back. Practice, score and completion screens retain Back; no change to Level 0 (which has no instruction Back button and introduces prerequisite selection skills). No training steps are skipped. Future instruction pages with Back should use NarrateSkippableInstruction. Verify rapid repeated skip, automatic completion, replay, mouse and gaze input on Windows.
+
+## Level 1 target dwell revision
+Level 1 target practice now requires 500 ms of uninterrupted dwell. The radial indicator, raw-hold completion threshold, virtual recommendation observation limit and therapist report use the same named duration. New comparable Level 1 session diagnostics use a separate 500ms storage key; the prior 1000ms session history is retained under its original key. Shared regional maps and virtual records remain available; virtual records carry their own observation limits. Level 2 exercise timings, menu/trivia dwell, 500 ms inter-target interval, target count and geometry are unchanged. Windows build and hardware validation pending.

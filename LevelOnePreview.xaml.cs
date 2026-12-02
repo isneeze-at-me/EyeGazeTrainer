@@ -61,7 +61,7 @@ namespace EyeGazeApiViability
         // A completed round visits every cell of the existing full-screen map.
         private const int TargetsPerLevel = SpatialAccuracyMap.Rows * SpatialAccuracyMap.Columns;
         private const int InterTargetDelayMilliseconds = 500;
-        private readonly LevelOneTargetDiagnostics levelOneDiagnostics = new LevelOneTargetDiagnostics();
+        private readonly LevelOneTargetDiagnostics levelOneDiagnostics = new LevelOneTargetDiagnostics("EyeGazeTrainer.LevelOne.TargetSessions.500ms.V1");
         private readonly List<int> remainingTargetCells = new List<int>();
         private readonly int[] plannedDirections = new int[8];
         private DispatcherTimer targetDelayTimer;
@@ -71,6 +71,8 @@ namespace EyeGazeApiViability
         private double? targetArrivalSeconds;
         private bool targetTrialInterrupted;
         private int targetMisses;
+        private readonly Queue<KeyValuePair<int, Point>> failedLevelOneTargets = new Queue<KeyValuePair<int, Point>>();
+        private readonly HashSet<int> failedLevelOneCells = new HashSet<int>();
         private DateTimeOffset rawHoldStarted;
         private int rawHoldMisses;
         private bool rawFirstHoldCompleted;
@@ -93,6 +95,16 @@ namespace EyeGazeApiViability
             else index = encouragementRandom.Next(options.Length);
             lastEncouragement[key] = index;
             return options[index];
+        }
+        private readonly VirtualGazeRecommendations virtualGaze = new VirtualGazeRecommendations();
+        private VirtualGazeRecommendations.Hold virtualButtonHold, virtualTargetHold;
+        private bool VirtualEligible { get { return live && !mouseOnlyFallback && (Application.Current as App)?.IsolationMode == null && displayScale != null; } }
+        private void ObserveVirtual(ref VirtualGazeRecommendations.Hold hold, object key, VirtualGazeRecommendations.Kind kind,
+            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside)
+        {
+            if (!VirtualEligible) { hold=null; return; }
+            virtualGaze.Observe(ref hold,key,kind,center,size,circle,displayScale.ViewUnitsPerMillimeter,
+                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside);
         }
         private readonly TrainingProgress trainingProgress = new TrainingProgress();
         private readonly TrainingReport trainingReport = new TrainingReport();
@@ -146,12 +158,12 @@ namespace EyeGazeApiViability
             },
             new[]
             {
-                "Dwell success rate|Completed deliberate dwell attempts divided by attempts",
-                "Interrupted dwell attempts|Intentional holds ended before activation",
-                "Accidental activations|Explicit no-select trials and documented unintentional choices",
-                "Dwell completion time|Elapsed time from deliberate dwell onset to selection",
-                "Look-away rearm|Successful release and reactivation after selecting a control",
-                "Neighboring selection errors|Incorrect neighboring targets and required corrections"
+                "Dwell completion rate|Completed intentional holds divided by attempts",
+                "Average dwell acquisition time|First gaze entry to activation, including retries",
+                "Premature dwell reset rate|Unintentional interrupted holds divided by attempts",
+                "Dwell cancellation accuracy|Successful deliberate cancellations divided by cancellation attempts",
+                "Reactivation success rate|First-attempt success after deliberate look-away",
+                "Unintended activation rate|Activations during explicit cancellation trials"
             },
             new[]
             {
@@ -193,7 +205,7 @@ namespace EyeGazeApiViability
         private Point targetPosition;
         private Point previousTargetPosition;
         private bool hasPreviousTargetPosition;
-        private enum AppScreen { Menu, Levels, Lesson, Bonus, Settings, Diagnostics, LevelZero }
+        private enum AppScreen { Menu, Levels, Lesson, Bonus, Settings, Diagnostics, LevelZero, LevelTwo }
         private enum DiagnosticsTab { Overview, Skills, Maps, Sessions }
         private DiagnosticsTab selectedDiagnosticsTab = DiagnosticsTab.Overview;
         private AppScreen currentScreen = AppScreen.Menu;
@@ -228,7 +240,8 @@ namespace EyeGazeApiViability
         private bool bonusIntroActive;
         private string tracePath;
         private int targetIndex = -1;
-        private readonly TrainingTargetMeasurement targetMeasurement = new TrainingTargetMeasurement();
+        private const int LevelOneTargetHoldMilliseconds = 500;
+        private readonly TrainingTargetMeasurement targetMeasurement = new TrainingTargetMeasurement(LevelOneTargetHoldMilliseconds);
         private bool completed;
         private bool exitRequested;
         private DispatcherTimer isolationTimer;
@@ -270,6 +283,61 @@ namespace EyeGazeApiViability
         private static readonly TimeSpan ControlDwell = TimeSpan.FromMilliseconds(1500);
 
         // Initialize persistent training models, visual controls and lifecycle callbacks.
+        private readonly ButtonSelectionSound selectionSound = new ButtonSelectionSound();
+        private readonly ButtonSelectionSound successSound = new ButtonSelectionSound("PracticeSuccess.mp3");
+        private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
+        private readonly ButtonSelectionSound practiceStartSound = new ButtonSelectionSound("PracticeStart.mp3");
+        private readonly ButtonSelectionSound completionSound = new ButtonSelectionSound("PracticeComplete.mp3");
+        // Future lessons and games call once at their actual completion, not on Back or an abandoned round.
+        private void PlayPracticeCompletion()
+        {
+            if (stopping || exitRequested) return;
+            practiceStartSound.Stop();
+            successSound.Stop();
+            mistakeSound.Stop();
+            completionSound.Play();
+        }
+        // Future exercises call once after their instructions, not once per trial.
+        private void PlayPracticeStart() { if (!stopping && !exitRequested) practiceStartSound.Play(); }
+        // Future practices call this once for an explicitly confirmed mistake or miss.
+        private void PlayPracticeMistake() { mistakeSound.Play(); }
+        // All present and future practices call this at confirmed success, never on a timer-only skip.
+        private void PlayPracticeSuccess() { successSound.Play(); }
+        private async Task PlayTriviaOutcomeAsync(bool correct)
+        {
+            // Let the short button click finish before rewarding the correct answer.
+            await Task.Delay(160);
+            if (currentScreen == AppScreen.Bonus && !stopping && !exitRequested)
+            {
+                if (correct) PlayPracticeSuccess(); else PlayPracticeMistake();
+            }
+        }
+        private readonly HashSet<Button> soundButtons = new HashSet<Button>();
+
+        // Register real buttons (including dynamically built future controls).
+        // Native clicks and the direct-gaze dispatcher are separate activation paths.
+        private void RegisterButtonSounds(DependencyObject root)
+        {
+            if (root == null) return;
+            var button = root as Button;
+            if (button != null)
+            {
+                if (soundButtons.Add(button)) button.Click += OnNativeButtonSound;
+                return; // do not walk control-template children
+            }
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++) RegisterButtonSounds(VisualTreeHelper.GetChild(root,i));
+        }
+        private void OnNativeButtonSound(object sender, RoutedEventArgs e)
+        {
+            selectionSound.Play();
+        }
+        private void ReleaseButtonSounds()
+        {
+            foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose();
+        }
+
         public LevelOnePreview()
         {
             InitializeComponent();
@@ -322,6 +390,7 @@ namespace EyeGazeApiViability
             lastPracticeTick = DateTimeOffset.UtcNow;
             practiceTimer.Start();
             RootLayout.SizeChanged += OnGazeLayoutSizeChanged;
+            SessionProgressBar.SizeChanged += (sender, args) => RenderSessionProgress();
             Window.Current.Activated += OnTrainerWindowActivated;
             Loaded += OnPageLoaded;
         }
@@ -330,6 +399,12 @@ namespace EyeGazeApiViability
         // Select normal watcher-free startup or the explicitly requested isolation mode.
         private void OnPageLoaded(object sender, RoutedEventArgs e)
         {
+            selectionSound.Prepare();
+            successSound.Prepare();
+            mistakeSound.Prepare();
+            practiceStartSound.Prepare();
+            completionSound.Prepare();
+            RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
             var mode = (Application.Current as App)?.IsolationMode;
@@ -903,10 +978,12 @@ namespace EyeGazeApiViability
                         Clamp(p.Y, 0, height));
                     UpdateCursor(cursorFilter.Update(edge, DateTimeOffset.UtcNow));
                 }
+                virtualButtonHold = virtualTargetHold = null;
                 cursorFilter.EndHold();
-                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
+                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow, false);
                 HideTargetDwellVisual();
                 buttonDwellWheel.Hide();
+                if (currentScreen == AppScreen.LevelTwo) InterruptLevelTwoTracking();
                 ProcessGazeControl(p, p);
                 e.Handled = true;
                 return;
@@ -915,6 +992,7 @@ namespace EyeGazeApiViability
             DateTimeOffset sampleTime = DateTimeOffset.UtcNow;
             Point stabilized = cursorFilter.Update(p, sampleTime);
             UpdateCursor(stabilized);
+            if (currentScreen == AppScreen.LevelTwo) ProcessLevelTwoSample(stabilized, p, sampleTime);
              if (currentScreen == AppScreen.LevelZero)
                 ProcessLevelZeroGaze(p, stabilized);
             if (currentScreen == AppScreen.Lesson)
@@ -929,7 +1007,7 @@ namespace EyeGazeApiViability
             ProcessGazeControl(stabilized, p);
             // On training targets the hold is identified separately below.
             // For Home and trivia, only an active untriggered dwell qualifies.
-            if (currentScreen != AppScreen.Lesson)
+            if (currentScreen != AppScreen.Lesson && currentScreen != AppScreen.LevelTwo)
             {
                 bool trainingHold = !gazeControlTriggered &&
                     ((currentScreen == AppScreen.LevelZero && gazeControlTarget == LevelZeroContinueButton) ||
@@ -962,6 +1040,7 @@ namespace EyeGazeApiViability
             Button target = FindGazeButton(stabilizedPoint, rawPoint);
             if (target == null)
             {
+                virtualButtonHold = null;
                 ObserveLevelZeroDwellTarget(false);
                 bonusButtonMeasurement.CancelHold();
                 gazeControlTarget = null;
@@ -989,6 +1068,7 @@ namespace EyeGazeApiViability
             }
             if (gazeControlTarget != target)
             {
+                virtualButtonHold = null;
                 ObserveLevelZeroDwellTarget(false);
                 if (target == LevelZeroContinueButton &&
                     currentScreen == AppScreen.LevelZero)
@@ -1002,12 +1082,17 @@ namespace EyeGazeApiViability
             if (target == LevelZeroContinueButton && !gazeControlTriggered)
                 ObserveLevelZeroDwellTarget(true);
             if (gazeControlTriggered) return;
+            var buttonCenter = target.TransformToVisual(this).TransformPoint(new Point(target.ActualWidth/2,target.ActualHeight/2));
+            ObserveVirtual(ref virtualButtonHold,target,VirtualGazeRecommendations.Kind.Button,buttonCenter,
+                Math.Min(target.ActualWidth,target.ActualHeight),false,stabilizedPoint,now,(int)ControlDwell.TotalMilliseconds,true);
             if (IsBonusAnswer(target)) bonusButtonMeasurement.Observe(rawPoint, now, true);
             double progress = (now - gazeControlEnteredAt).TotalMilliseconds /
                               ControlDwell.TotalMilliseconds;
             buttonDwellWheel.Present(target, progress);
             if (progress < 1.0) return;
+            virtualGaze.Finish(ref virtualButtonHold,now,VirtualEligible);
             gazeControlTriggered = true;
+            selectionSound.Play();
             if (target == LevelZeroContinueButton)
                 FinishLevelZeroDiagnosticDwell();
             lastActivatedGazePosition = rawPoint;
@@ -1043,7 +1128,7 @@ namespace EyeGazeApiViability
                 OnDisplaySettingsRequested(null, null);
             else if (target == LevelsBackButton)
                 OnBackToMenu(null, null);
-            else if (target == LessonBackButton || target == BonusBackButton)
+            else if (target == LessonBackButton || target == BonusBackButton || target == levelTwoBack)
                 OnBackToLevels(null, null);
             else if (target == BonusTrueButton || target == BonusFalseButton)
                 SubmitBonusAnswer(target == BonusTrueButton, true);
@@ -1073,9 +1158,10 @@ namespace EyeGazeApiViability
             switch (currentScreen)
             {
                 case AppScreen.Levels: return levelsButtons;
-                case AppScreen.Lesson: return lessonIntroActive ? noGazeButtons : lessonButtons;
+                case AppScreen.LevelTwo: return levelTwoBackButtons;
+                case AppScreen.Lesson: return lessonButtons;
                 case AppScreen.Bonus:
-                    return bonusIntroActive ? noGazeButtons :
+                    return bonusIntroActive ? bonusBackOnlyButtons :
                            triviaAwaitingAnswer ? bonusButtons : bonusBackOnlyButtons;
                 case AppScreen.Settings: return displayButtons;
                 case AppScreen.LevelZero:
@@ -1108,7 +1194,7 @@ namespace EyeGazeApiViability
                 // For the safety-critical Exit button, accept the same
                 // adaptive hit region under raw gaze as well. This prevents
                 // smoothing from delaying access when attention shifts to Exit.
-                if (button == ExitButton &&
+                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton) &&
                     InsideButton(button, rawPoint))
                     return button;
             }
@@ -1123,7 +1209,7 @@ namespace EyeGazeApiViability
                 button.ActualWidth <= 0 || button.ActualHeight <= 0) return false;
 
             Rect bounds;
-            if (!gazeButtonBounds.TryGetValue(button, out bounds) ||
+            if (button == levelTwoBack || button == LessonBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
                 bounds.Width != button.ActualWidth ||
                 bounds.Height != button.ActualHeight)
             {
@@ -1142,10 +1228,17 @@ namespace EyeGazeApiViability
         // Switch the visible training screen and reset navigation and dwell state.
         private void ShowScreen(AppScreen screen)
         {
+            ClearInstructionSkip();
+            practiceStartSound.Stop();
+            completionSound.Stop();
+            RegisterButtonSounds(RootLayout);
+            virtualButtonHold = virtualTargetHold = null;
+            virtualGaze.Flush();
             gazeButtonBounds.Clear();
             lastDrawnGazeCursor = new Point(double.NaN, double.NaN);
             if (screen != AppScreen.Diagnostics)
                 HideTherapistExportConfirmation();
+            if (currentScreen == AppScreen.LevelTwo && screen != AppScreen.LevelTwo) StopLevelTwo();
             if (currentScreen == AppScreen.LevelZero && screen != AppScreen.LevelZero)
                 StopLevelZero();
             if (currentScreen != screen && (currentScreen == AppScreen.Lesson || currentScreen == AppScreen.Bonus))
@@ -1157,7 +1250,7 @@ namespace EyeGazeApiViability
                 CancelBonusTransition();
             }
             if (screen != AppScreen.Bonus) CancelBonusQuestionTimer();
-            if (screen != AppScreen.Lesson) TargetCountdown.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
             lessonIntroActive = screen == AppScreen.Lesson && lessonIntroActive;
             bonusIntroActive = screen == AppScreen.Bonus && bonusIntroActive;
             if (screen != AppScreen.Lesson) LessonIntroOverlay.Visibility = Visibility.Collapsed;
@@ -1186,6 +1279,7 @@ namespace EyeGazeApiViability
                 ? Visibility.Visible : Visibility.Collapsed;
             PreviewDot.Visibility = screen == AppScreen.LevelZero
                 ? Visibility.Collapsed : PreviewDot.Visibility;
+            if (levelTwoPanel != null) levelTwoPanel.Visibility = screen == AppScreen.LevelTwo ? Visibility.Visible : Visibility.Collapsed;
             HomePanel.Visibility = screen == AppScreen.Menu ? Visibility.Visible : Visibility.Collapsed;
             LevelsPanel.Visibility = screen == AppScreen.Levels ? Visibility.Visible : Visibility.Collapsed;
             LessonPanel.Visibility = screen == AppScreen.Lesson ? Visibility.Visible : Visibility.Collapsed;
@@ -1241,7 +1335,7 @@ namespace EyeGazeApiViability
                 }
             }
             if (exitRequested || stopping || mouseOnlyFallback || !live ||
-                (currentScreen != AppScreen.Lesson && currentScreen != AppScreen.Bonus) ||
+                (currentScreen != AppScreen.Lesson && currentScreen != AppScreen.Bonus && currentScreen != AppScreen.LevelTwo) ||
                 lastValidGazeSampleAt == default(DateTimeOffset) ||
                 (now - lastValidGazeSampleAt).TotalSeconds > 2) return;
             trainingReport.AddPracticeSeconds(elapsed);
@@ -1292,13 +1386,10 @@ namespace EyeGazeApiViability
             ReportLevelsText.Text = finished + " / 6";
             ReportRunsText.Text = trainingReport.CompletedRuns.ToString();
             ReportHoursText.Text = trainingReport.PracticeHours.ToString("0.00") + " h";
-            RecommendedDwellText.Text = dwellRecommendation.Milliseconds + " ms";
-            RecommendedDwellEvidenceText.Text = dwellRecommendation.HasEvidence
-                ? dwellRecommendation.SuccessfulAttempts + " completed / " +
-                  dwellRecommendation.InterruptedAttempts + " interrupted holds"
-                : "Starting estimate; " +
-                  (dwellRecommendation.SuccessfulAttempts + dwellRecommendation.InterruptedAttempts) +
-                  " of 12 initial holds recorded";
+            var suggestion = virtualGaze.Calculate();
+            RecommendedDwellText.Text = suggestion.DwellText;
+            RecommendedSizeText.Text = suggestion.SizeText;
+            RecommendedDwellEvidenceText.Text = suggestion.Evidence + (string.IsNullOrEmpty(suggestion.Trend) ? "" : "\n"+suggestion.Trend);
             // Overall is the existing persistent adaptive accuracy score.
             ReportOverallText.Text = gazeProfile.Acquisitions > 0
                 ? gazeProfile.AccuracyScore.ToString("0") + "%" : "NA";
@@ -1657,10 +1748,17 @@ namespace EyeGazeApiViability
                 skillMetricValues[i].Text = "NA";
                 skillMetricValues[i].FontSize = 30;
                 skillMetricStatuses[i].Text = "NOT YET RECORDED";
+                if (category == 1)
+                {
+                    skillMetricValues[i].Text = levelTwoStats.Latest(i);
+                    skillMetricStatuses[i].Text = levelTwoStats.Summary(i);
+                }
                 if (category == 0)
                 {
                     skillMetricValues[i].Text = levelOneDiagnostics.Latest(i);
                     skillMetricStatuses[i].Text = levelOneDiagnostics.Summary(i);
+                    if (dwellTargetSkills.Latest(i) != "NA")
+                        skillMetricDetails[i].Text += "\nLevel 2 (2000 ms): " + dwellTargetSkills.Latest(i);
                     // Individual direction counts appear in the optional compass view.
                 }
             }
@@ -1793,14 +1891,14 @@ namespace EyeGazeApiViability
                 string contents = TherapistTextReport.Build(
                     now, trainingProgress, trainingReport, gazeProfile,
                     spatialAccuracy, spatialJitter, cursorFilter.SmoothingLevel,
-                    gazeProfile.HitBoxScale, TrainingTargetMeasurement.TargetHoldMilliseconds,
+                    gazeProfile.HitBoxScale, LevelOneTargetHoldMilliseconds,
                     (int)ControlDwell.TotalMilliseconds, dwellRecommendation,
                     SkillMetrics, TherapistSkillCategoryNames,
                     new[] { LevelZeroMetricValue(0), LevelZeroMetricValue(1),
                             LevelZeroMetricValue(2), LevelZeroMetricValue(3),
                             LevelZeroMetricValue(4), LevelZeroMetricValue(5) },
                     Enumerable.Range(0, 6).Select(LevelZeroExtraValue).ToArray(),
-                    LastLevelZeroSessions(100), levelOneDiagnostics);
+                    LastLevelZeroSessions(100), levelOneDiagnostics, levelTwoStats, dwellTargetSkills, virtualGaze);
 
                 string name = "EyeGazeTrainer_TherapistReport_" +
                     now.ToString("yyyyMMdd_HHmmss") + ".txt";
@@ -1850,9 +1948,45 @@ namespace EyeGazeApiViability
         }
 
         // Return to the lesson selection screen.
+        private Action pendingInstructionAdvance;
+        private Button instructionSkipButton;
+        // All instruction pages with an existing Back control share this lifecycle.
+        private void ClearInstructionSkip()
+        {
+            if (instructionSkipButton != null) instructionSkipButton.Content = "BACK";
+            instructionSkipButton = null;
+            pendingInstructionAdvance = null;
+        }
+        private void AdvanceSkippableInstruction()
+        {
+            var next = pendingInstructionAdvance;
+            if (next == null || stopping || exitRequested) return;
+            ClearInstructionSkip();
+            StopLessonNarration();
+            // A held gaze must not skip a second page or activate the newly restored Back.
+            gazeControlTarget = null;
+            gazeControlTriggered = false;
+            buttonDwellWheel.Hide();
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
+            next();
+        }
+        private void NarrateSkippableInstruction(string words, AppScreen screen, Button button, Action next, int minimumDisplayMilliseconds)
+        {
+            ClearInstructionSkip();
+            instructionSkipButton = button;
+            button.Content = "SKIP";
+            pendingInstructionAdvance = next;
+            _ = NarrateLessonAsync(words, screen, AdvanceSkippableInstruction, minimumDisplayMilliseconds);
+        }
         private void OnBackToLevels(object sender, RoutedEventArgs e)
         {
             if (stopping || exitRequested) return;
+            if (pendingInstructionAdvance != null && (sender == null || sender == instructionSkipButton))
+            {
+                AdvanceSkippableInstruction();
+                return;
+            }
             CancelBonusQuestionTimer();
             // An unfinished lesson does not mark the level completed.
             completed = false;
@@ -1965,38 +2099,53 @@ namespace EyeGazeApiViability
         private void BeginLessonIntro()
         {
             LessonIntroOverlay.Visibility = Visibility.Visible;
-            TargetCountdown.Visibility = Visibility.Collapsed;
-            LessonBackButton.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
+            SetLessonBackPosition(false);
+            LessonBackButton.Visibility = Visibility.Visible;
             TargetRing.Visibility = Visibility.Collapsed;
             TargetBullseye.Visibility = Visibility.Collapsed;
             HideTargetDwellVisual();
-            // No dwell or click is required to dismiss instructions.
-            _ = NarrateLessonAsync("Ready, set, look! Look directly at the center of each target and hold your gaze until it fills. Find all 35!",
-                AppScreen.Lesson, () =>
+            // Explain the purpose before giving task-specific directions.
+            // Both pages advance only after narration (or its reading-time fallback).
+            const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Missed targets return at the end. Take your time.";
+            LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
+            LessonIntroWords.Text = overview;
+            NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>
             {
-                lessonIntroActive = false;
-                LessonIntroOverlay.Visibility = Visibility.Collapsed;
-                LessonBackButton.Visibility = Visibility.Visible;
-                PresentNextTarget();
-            }, 5000);
+                LessonIntroHeading.Text = "TARGET PRACTICE";
+                LessonIntroWords.Text = practice;
+                NarrateSkippableInstruction(practice, AppScreen.Lesson, LessonBackButton, () =>
+                {
+                    lessonIntroActive = false;
+                    LessonIntroOverlay.Visibility = Visibility.Collapsed;
+                    LessonBackButton.Visibility = Visibility.Visible;
+                    PlayPracticeStart();
+                    PresentNextTarget();
+                }, 16000);
+            }, 20000);
         }
 
         // Present bonus-round instructions before the first question.
         private void BeginTriviaIntro()
         {
             bonusIntroActive = true;
+            HideSessionProgress();
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
             BonusFinalPanel.Visibility = Visibility.Collapsed;
             BonusIntroOverlay.Visibility = Visibility.Visible;
+            BonusBackButton.Visibility = Visibility.Visible;
             // Apply the same guided, automatic transition to every future
             // mini-game; no unlearned selection action is needed.
-            _ = NarrateLessonAsync("Trivia time! Ten fun facts! Look at true or false to choose your answer. Try to look directly at the center of the button and keep your eyes steady until the button is selected.",
-                AppScreen.Bonus, () =>
+            const string instructions = "Trivia time! This bonus round lets you practice using your new targeting skills to choose between two buttons. Look at TRUE or FALSE to answer each of the ten fun facts. Focus on the center of your chosen button until it is selected.";
+            BonusIntroWords.Text = instructions;
+            NarrateSkippableInstruction(instructions,
+                AppScreen.Bonus, BonusBackButton, () =>
             {
                 bonusIntroActive = false;
                 BonusIntroOverlay.Visibility = Visibility.Collapsed;
                 _ = StartBonusRoundAsync();
-            }, 5000);
+            }, 18000);
         }
 
         // Handle a lesson placeholder without pretending the lesson is implemented.
@@ -2004,6 +2153,7 @@ namespace EyeGazeApiViability
         {
             if (stopping || exitRequested || currentScreen != AppScreen.Levels) return;
             var button = sender as Button;
+            if (button == LevelTwoButton) { StartLevelTwo(); return; }
             LevelsNoticeText.Text = (button != null ? button.Content.ToString() : "This level") +
                 " is coming soon.";
         }
@@ -2019,7 +2169,7 @@ namespace EyeGazeApiViability
             {
                 bool done = trainingProgress.IsCompleted(i + 1);
                 allLevelButtons[i].Content = "LEVEL " + (i + 1) +
-                    (done ? "  COMPLETED" : i == 0 ? "" : "  · SOON");
+                    (done ? "  COMPLETED" : i <= 1 ? "" : "  · SOON");
             }
         }
 
@@ -2267,7 +2417,7 @@ namespace EyeGazeApiViability
                 p.X > TrainingCanvas.ActualWidth ||
                 p.Y > TrainingCanvas.ActualHeight)
             {
-                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow);
+                RecordInterruptedTargetDwell(DateTimeOffset.UtcNow, false);
                 TargetRing.StrokeThickness = 8;
                 UpdateTargetDwellVisual(false);
                 return;
@@ -2283,6 +2433,11 @@ namespace EyeGazeApiViability
             Point center = TargetCenter();
             bool inRing = AdaptiveHitTesting.ContainsCircle(
                 p, center, TargetDiameter, gazeProfile.HitBoxScale);
+            var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
+            var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
+            if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
+                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true);
+            else virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             ObserveJitterAssistance(inRing ? targetMeasurement : null, rawPoint, p, now);
             if (live && !mouseOnlyFallback)
             {
@@ -2302,7 +2457,7 @@ namespace EyeGazeApiViability
                     if (!targetArrivalSeconds.HasValue)
                         targetArrivalSeconds = Math.Max(0, (now - targetShownAt).TotalSeconds);
                     if (rawHoldStarted == default(DateTimeOffset)) rawHoldStarted = now;
-                    if (rawHoldMisses == 0 && (now - rawHoldStarted).TotalMilliseconds >= TrainingTargetMeasurement.TargetHoldMilliseconds)
+                    if (rawHoldMisses == 0 && (now - rawHoldStarted).TotalMilliseconds >= LevelOneTargetHoldMilliseconds)
                         rawFirstHoldCompleted = true;
                 }
                 else if (rawHoldStarted != default(DateTimeOffset))
@@ -2318,11 +2473,13 @@ namespace EyeGazeApiViability
                 return;
             }
 
-            // A full 1000ms uninterrupted hold is required for acquisition.
+            // A full 500ms uninterrupted hold is required for acquisition.
             bool acquired = mouseOnlyFallback
                 ? mouseClick : targetMeasurement.Observe(rawPoint, now, true);
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
             if (!acquired) return;
+            PlayPracticeSuccess();
+            virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             TargetRing.StrokeThickness = 8;
             UpdateTargetDwellVisual(false);
             if (live)
@@ -2336,7 +2493,7 @@ namespace EyeGazeApiViability
                     levelOneDiagnostics.RecordTarget(targetCell, targetDirection,
                         targetTrialInterrupted ? null : targetArrivalSeconds,
                         !targetTrialInterrupted,
-                        rawFirstHoldCompleted, result, jitterMm);
+                        rawFirstHoldCompleted && !failedLevelOneCells.Contains(targetCell), result, jitterMm);
                 }
                 gazeProfile.RecordTargetPerformance(result, 1);
                 dwellRecommendation.RecordCompletedHold();
@@ -2356,7 +2513,7 @@ namespace EyeGazeApiViability
             }
 
             targetIndex++;
-            UpdateTargetCountdown();
+            UpdateTargetProgress();
             if (targetIndex >= TargetsPerLevel)
             {
                 completed = true;
@@ -2421,12 +2578,13 @@ namespace EyeGazeApiViability
         private void BeginBonusTransition()
         {
             CancelBonusTransition();
+            PlayPracticeCompletion();
             TargetRing.Visibility = Visibility.Collapsed;
             TargetBullseye.Visibility = Visibility.Collapsed;
             HideTargetDwellVisual();
             buttonDwellWheel.Hide();
             CompletionOverlay.Visibility = Visibility.Visible;
-            TargetCountdown.Visibility = Visibility.Collapsed;
+            HideSessionProgress();
             LessonBackButton.Visibility = Visibility.Collapsed;
             _ = NarrateLessonAsync("Great job! On to the bonus round!", AppScreen.Lesson,
                 () => OnBonusTransitionTick(null, null), 3000);
@@ -2452,8 +2610,7 @@ namespace EyeGazeApiViability
                 bonusTransitionTimer = null;
             }
             CompletionOverlay.Visibility = Visibility.Collapsed;
-            LessonBackButton.Visibility = lessonIntroActive
-                ? Visibility.Collapsed : Visibility.Visible;
+            LessonBackButton.Visibility = Visibility.Visible;
         }
 
         // Identify whether a control represents a trivia answer.
@@ -2482,6 +2639,10 @@ namespace EyeGazeApiViability
                 await triviaBank.LoadAsync();
                 if (currentScreen != AppScreen.Bonus || stopping || exitRequested) return;
                 triviaBank.BeginRound();
+                PlayPracticeStart();
+                int startVersion = lessonNarrationVersion;
+                await Task.Delay(4550);
+                if (currentScreen != AppScreen.Bonus || stopping || exitRequested || startVersion != lessonNarrationVersion) return;
                 NextBonusQuestion();
             }
             catch (Exception ex)
@@ -2517,7 +2678,8 @@ namespace EyeGazeApiViability
                 return;
             }
             triviaAwaitingAnswer = false;
-            BonusProgressText.Text = "QUESTION " + (triviaAnswered + 1) + " OF 10";
+            ShowSessionProgress(triviaAnswered, 10);
+            BonusProgressText.Text = "";
             BonusFactText.Text = currentTriviaQuestion.Statement;
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
             BonusFinalPanel.Visibility = Visibility.Collapsed;
@@ -2567,7 +2729,9 @@ namespace EyeGazeApiViability
             triviaAwaitingAnswer = false;
             bool right = selectedTrue == currentTriviaQuestion.IsTrue;
             if (right) triviaCorrect++;
+            _ = PlayTriviaOutcomeAsync(right);
             triviaAnswered++;
+            ShowSessionProgress(triviaAnswered, 10);
 
             // Accuracy measures successful gaze-button selection, not factual
             // knowledge. Incorrect trivia answers do NOT lower or raise it.
@@ -2629,6 +2793,7 @@ namespace EyeGazeApiViability
         {
             if (currentScreen != AppScreen.Bonus || triviaFinishing) return;
             triviaFinishing = true;
+            if (triviaAnswered >= 10) PlayPracticeCompletion();
             triviaAwaitingAnswer = false;
             currentTriviaQuestion = null;
             BonusChoicesPanel.Visibility = Visibility.Collapsed;
@@ -2705,7 +2870,7 @@ namespace EyeGazeApiViability
         // regular CancelHold() path, which never adds a penalty.
         // Target practice and scoring ===
         // Record an eligible interrupted deliberate hold without repeated penalties.
-        private void RecordInterruptedTargetDwell(DateTimeOffset now)
+        private void RecordInterruptedTargetDwell(DateTimeOffset now, bool audible = true)
         {
             if (!live || completed || currentScreen != AppScreen.Lesson ||
                 targetIndex < 0 || targetCell < 0 || targetDelayTimer != null || lessonIntroActive)
@@ -2723,6 +2888,7 @@ namespace EyeGazeApiViability
             }
             if (targetMeasurement.CancelIncompleteHold(now))
             {
+                if (audible) PlayPracticeMistake();
                 targetMisses++;
                 gazeProfile.RecordIncompleteTargetDwell(1);
                 dwellRecommendation.RecordInterruptedHold();
@@ -2737,6 +2903,12 @@ namespace EyeGazeApiViability
                     RootLayout.ActualWidth, RootLayout.ActualHeight, 0);
                 ApplyAdaptiveSmoothingAndRecord();
                 UpdateAccuracyDisplay();
+                if (audible)
+                {
+                    failedLevelOneCells.Add(targetCell);
+                    failedLevelOneTargets.Enqueue(new KeyValuePair<int, Point>(targetCell, targetPosition));
+                    ScheduleNextTarget();
+                }
             }
         }
 
@@ -2750,14 +2922,13 @@ namespace EyeGazeApiViability
             completed = false;
             hasPreviousTargetPosition = false;
             remainingTargetCells.Clear();
+            failedLevelOneTargets.Clear();
+            failedLevelOneCells.Clear();
             remainingTargetCells.AddRange(Enumerable.Range(0, TargetsPerLevel));
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
             SetLessonBackPosition(false);
-            TargetCountdown.HorizontalAlignment = HorizontalAlignment.Left;
-            TargetCountdown.Margin = new Thickness(20, 0, 0, 16);
-            TargetCountdown.Visibility = Visibility.Collapsed;
-            UpdateTargetCountdown();
+            HideSessionProgress();
             targetMeasurement.CancelHold();
             TargetRing.StrokeThickness = 8;
             HideTargetDwellVisual();
@@ -2862,12 +3033,22 @@ namespace EyeGazeApiViability
         // the introduction, blank interval, or previous target's dwell.
         private void PresentNextTarget()
         {
+            virtualTargetHold = null;
             if (stopping || exitRequested || completed || lessonIntroActive ||
-                currentScreen != AppScreen.Lesson || remainingTargetCells.Count == 0 ||
+                currentScreen != AppScreen.Lesson || (remainingTargetCells.Count == 0 && failedLevelOneTargets.Count == 0) ||
                 TrainingCanvas.ActualWidth < TargetDiameter + 24 ||
                 TrainingCanvas.ActualHeight < TargetDiameter + 24) return;
             if (targetIndex < 0) targetIndex = 0;
-            PickRandomTarget();
+            if (remainingTargetCells.Count > 0) PickRandomTarget();
+            else
+            {
+                var retry = failedLevelOneTargets.Dequeue();
+                targetCell = retry.Key;
+                targetPosition = retry.Value;
+                targetDirection = hasPreviousTargetPosition ? DirectionTo(previousTargetPosition, targetPosition) : -1;
+                previousTargetPosition = targetPosition;
+                hasPreviousTargetPosition = true;
+            }
             Point center = TargetCenter();
             double radius = Math.Max(TargetDiameter * .5, 46);
             double backWidth = Math.Max(LessonBackButton.ActualWidth, LessonBackButton.MinWidth);
@@ -2918,29 +3099,34 @@ namespace EyeGazeApiViability
             targetDelayTimer = null;
         }
 
-        // Remaining-target count decreases only after a successful selection.
-        // The visual stays visible through the 500 ms inter-target pause.
-        private void UpdateTargetCountdown()
+        // Fill represents completed targets, not the current target dwell.
+        // Remains visible during the blank interval and recalculates on resize.
+        private double sessionProgressFraction;
+        // Shared visual-only progress API for every current and future practice/game.
+        private void ShowSessionProgress(double completed, double total)
         {
-            int remaining = Math.Max(0, TargetsPerLevel - Math.Max(0, targetIndex));
-            TargetCountdownText.Text = remaining + " remaining";
+            sessionProgressFraction = total > 0 ? Math.Max(0, Math.Min(1, completed / total)) : 0;
+            SessionProgressBar.Visibility = Visibility.Visible;
+            RenderSessionProgress();
+        }
+        private void RenderSessionProgress()
+        {
+            double width = Math.Max(0, SessionProgressBar.ActualWidth * sessionProgressFraction);
+            if (Math.Abs(SessionProgressFill.Width - width) >= .01)
+                SessionProgressFill.Width = width;
+        }
+        private void HideSessionProgress()
+        {
+            SessionProgressBar.Visibility = Visibility.Collapsed;
+            sessionProgressFraction = 0;
+            RenderSessionProgress();
+        }
+        private void UpdateTargetProgress()
+        {
+            if (currentScreen == AppScreen.Lesson && !lessonIntroActive)
+                ShowSessionProgress(targetIndex, TargetsPerLevel);
         }
 
-        // Keep the noninteractive countdown away from the target and radial
-        // wheel, using the opposite bottom corner whenever necessary.
-        private void PositionTargetCountdown(Point center)
-        {
-            const double marginX = 20, marginY = 16;
-            double clearance = Math.Max(TargetDiameter * .5, 46) + 8;
-            double width = TargetCountdown.Width, height = TargetCountdown.Height;
-            bool right = center.X - clearance < marginX + width &&
-                center.X + clearance > marginX &&
-                center.Y + clearance > TrainingCanvas.ActualHeight - marginY - height;
-            TargetCountdown.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-            TargetCountdown.Margin = right ? new Thickness(0, 0, marginX, marginY) : new Thickness(marginX, 0, 0, marginY);
-            UpdateTargetCountdown();
-            TargetCountdown.Visibility = Visibility.Visible;
-        }
 
         // Apply the current target position to its visual controls.
         private void RepositionTarget()
@@ -2956,7 +3142,7 @@ namespace EyeGazeApiViability
             }
 
             Point center = TargetCenter();
-            PositionTargetCountdown(center);
+            UpdateTargetProgress();
             TargetRing.Width = TargetRing.Height = TargetDiameter;
             Canvas.SetLeft(TargetRing, center.X - TargetDiameter / 2);
             Canvas.SetTop(TargetRing, center.Y - TargetDiameter / 2);
@@ -2968,7 +3154,7 @@ namespace EyeGazeApiViability
         }
 
         // Reuses SharedButtonDwellWheel rather than a separate custom arc
-        // or numeric countdown. Target completion remains 1000ms; button
+        // or numeric countdown. Target completion is 500ms; button
         // completion continues to use its own 1500ms dwell.
         // Refresh the target's shared radial dwell indicator.
         private void UpdateTargetDwellVisual(bool inside)
@@ -3023,6 +3209,9 @@ namespace EyeGazeApiViability
         {
             if (exitRequested || stopping) return;
             exitRequested = true;
+            ClearInstructionSkip();
+            virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
+            StopLevelTwo();
             StopExampleBarAnimation();
             StopLessonNarration();
             StopIsolationTimer();
@@ -3226,6 +3415,10 @@ namespace EyeGazeApiViability
         // Detach view callbacks, restore the local pointer and release remaining page resources.
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            ClearInstructionSkip();
+            ReleaseButtonSounds();
+            virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
+            StopLevelTwo();
             StopExampleBarAnimation();
             StopLessonNarration();
             StopIsolationTimer();
