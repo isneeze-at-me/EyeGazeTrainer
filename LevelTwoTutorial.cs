@@ -57,8 +57,13 @@ namespace EyeGazeApiViability
         private bool shuffleRebound;
         private const double ShuffleBackWall = 8;
         private const double ShufflePuckDiameter = 28;
-        private const double ShuffleZoneTop = 100, ShuffleZoneHeight = 60;
-        private const double ShufflePerfectCenter = ShuffleZoneTop + 2.5 * ShuffleZoneHeight;
+        private const double ShuffleZoneHeight = 60;
+        private double shufflePerfectCenter;
+        private Canvas shuffleScoringZones;
+        private const double ShuffleReboundRetention = .65;
+        // Full power travels to the rail and rebounds to the board midpoint.
+        private const double ShuffleFullPowerTravel = ShufflePuckStart-ShuffleBackWall +
+            (ShuffleBoardLength/2-ShuffleBackWall-ShufflePuckDiameter/2)/ShuffleReboundRetention;
         private const double ShuffleImpactMilliseconds = 900;
         private const double ShuffleReboundMilliseconds = 800;
         private const double ShuffleBoardWidth = 300, ShuffleBoardLength = 720;
@@ -108,25 +113,27 @@ namespace EyeGazeApiViability
             var board = new Rectangle { Width = ShuffleBoardWidth, Height = ShuffleBoardLength, Fill = DwellBrush(Color.FromArgb(255,207,171,112)),
                 Stroke = DwellBrush(Color.FromArgb(255,99,62,33)), StrokeThickness = 8 };
             shuffleTable.Children.Add(board);
-            // Symmetric scoring bands, measured from the back of the board.
+            // Move the entire scoring group as one unit before each shot.
+            shuffleScoringZones = new Canvas { Width = ShuffleBoardWidth, Height = 5*ShuffleZoneHeight, IsHitTestVisible = false };
+            shuffleTable.Children.Add(shuffleScoringZones);
             for (int i = 0; i < 5; i++)
             {
-                double top = ShuffleZoneTop + i*ShuffleZoneHeight;
+                double top = i*ShuffleZoneHeight;
                 int value = 3-Math.Abs(i-2);
                 var band = new Rectangle { Width = ShuffleBoardWidth-18, Height = ShuffleZoneHeight,
                     Fill = DwellBrush(value == 3 ? Color.FromArgb(255,239,211,137) :
                         value == 2 ? Color.FromArgb(255,223,191,126) : Color.FromArgb(255,211,176,116)),
                     IsHitTestVisible = false };
-                Canvas.SetLeft(band,9); Canvas.SetTop(band,top); shuffleTable.Children.Add(band);
+                Canvas.SetLeft(band,9); Canvas.SetTop(band,top); shuffleScoringZones.Children.Add(band);
                 var label = DwellText(24, Colors.Black); label.Text = value.ToString();
-                Canvas.SetLeft(label, 22); Canvas.SetTop(label, top+13); shuffleTable.Children.Add(label);
+                Canvas.SetLeft(label, 22); Canvas.SetTop(label, top+13); shuffleScoringZones.Children.Add(label);
             }
             for (int i = 0; i <= 5; i++)
             {
-                double y = ShuffleZoneTop+i*ShuffleZoneHeight;
+                double y = i*ShuffleZoneHeight;
                 var line = new Line { X1 = 9, X2 = ShuffleBoardWidth-9, Y1 = y, Y2 = y,
                     Stroke = DwellBrush(Colors.SaddleBrown), StrokeThickness = 2 };
-                shuffleTable.Children.Add(line);
+                shuffleScoringZones.Children.Add(line);
             }
             shufflePuck = new Ellipse { Width = ShufflePuckDiameter, Height = ShufflePuckDiameter, Fill = DwellBrush(Colors.DodgerBlue), Stroke = DwellBrush(Colors.White), StrokeThickness = 2 };
             Canvas.SetLeft(shufflePuck, 136); shuffleTable.Children.Add(shufflePuck);
@@ -289,7 +296,7 @@ namespace EyeGazeApiViability
                 "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
                 "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, that circle will return at the end.",
                 "This practice teaches you to cancel a selection and then deliberately complete it. Look at the center of the circle until the timer starts, then look away before it fills. Return to the same circle and hold your gaze for one full second until it is selected. Complete this sequence at each of fifteen locations. If you make a mistake, that location returns at the end and you start the sequence again.",
-                "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. Look away when the ring reaches the yellow marker to release the puck into the middle three-point zone."
+                "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. The scoring area moves each turn. Look away when the ring reaches the yellow marker to release the puck into the middle three-point zone."
             };
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
             ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
@@ -398,7 +405,11 @@ namespace EyeGazeApiViability
             else
             {
                 int previous = shuffleMarker;
-                do { shuffleMarker = placementRandom.Next(25,86); } while (shuffleMarker == previous);
+                // Choose only markers whose direct landing leaves all five bands on the board.
+                do { shuffleMarker = placementRandom.Next(36,67); } while (shuffleMarker == previous);
+                bool markerRebounds;
+                shufflePerfectCenter = ShuffleRestingCenter(shuffleMarker, out markerRebounds);
+                Canvas.SetTop(shuffleScoringZones, shufflePerfectCenter-2.5*ShuffleZoneHeight);
                 targetDwellWheel.SetReleaseMarker(shuffleMarker/100.0);
                 Canvas.SetTop(shufflePuck, ShufflePuckStart);
                 levelTwoPower.Text = "SHOOT";
@@ -662,29 +673,27 @@ namespace EyeGazeApiViability
             UpdateAccuracyDisplay();
         }
 
+        // Fixed power-to-distance model independent of scoring marker.
+        // Power is proportional to initial speed; friction yields quadratic travel.
+        private static double ShuffleRestingCenter(double power, out bool rebounds)
+        {
+            double fraction = Math.Max(0,Math.Min(100,power))/100.0;
+            double startCenter = ShufflePuckStart+ShufflePuckDiameter/2;
+            double railCenter = ShuffleBackWall+ShufflePuckDiameter/2;
+            double idealCenter = startCenter-ShuffleFullPowerTravel*fraction*fraction;
+            rebounds = idealCenter < railCenter;
+            return rebounds ? Math.Min(startCenter,railCenter+(railCenter-idealCenter)*ShuffleReboundRetention) :
+                Math.Max(railCenter,Math.Min(startCenter,idealCenter));
+        }
         private void ShootShufflePuck(DateTimeOffset now)
         {
-            // SHOOT is an action button, not a training target; sound only at release.
             selectionSound.Play();
-            double error = releasePower-shuffleMarker, abs = Math.Abs(error);
-            // The marker is calibrated to the center of the 3-point band.
-            // Preserve the previous direct-shot timing tolerances: 3, 7 and
-            // 12 percentage points correspond to the three band boundaries.
-            double distance = abs <= 3 ? abs*10 :
-                abs <= 7 ? 30+(abs-3)*15 :
-                abs <= 12 ? 90+(abs-7)*12 : 150+(abs-12)*12;
-            double idealCenter = ShufflePerfectCenter-Math.Sign(error)*distance;
-            double railCenter = ShuffleBackWall+ShufflePuckDiameter/2;
-            double startCenter = ShufflePuckStart+ShufflePuckDiameter/2;
-            shuffleRebound = idealCenter < railCenter;
-            // Lose energy at the rail; the rebound may finish in any band.
-            double restingCenter = shuffleRebound ?
-                Math.Min(startCenter,railCenter+(railCenter-idealCenter)*.65) :
-                Math.Max(railCenter,Math.Min(startCenter,idealCenter));
+            double error = releasePower-shuffleMarker;
+            double restingCenter = ShuffleRestingCenter(releasePower,out shuffleRebound);
             puckEnd = restingCenter-ShufflePuckDiameter/2;
             // Score the actual resting puck center, not a preselected outcome.
             // On an exact shared boundary award the higher adjacent value.
-            double offset = Math.Abs(restingCenter-ShufflePerfectCenter);
+            double offset = Math.Abs(restingCenter-shufflePerfectCenter);
             int points = offset <= ShuffleZoneHeight*.5 ? 3 :
                 offset <= ShuffleZoneHeight*1.5 ? 2 :
                 offset <= ShuffleZoneHeight*2.5 ? 1 : 0;
