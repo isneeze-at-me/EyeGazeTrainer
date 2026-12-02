@@ -19,6 +19,12 @@ namespace EyeGazeApiViability
         private Button[] levelTwoBackButtons;
         private TextBlock levelTwoWords, levelTwoStatus, levelTwoPower, levelTwoHeading;
         private Viewbox levelTwoInstructionsView;
+        private StackPanel shuffleDemoPanel;
+        private SharedButtonDwellWheel shuffleDemoWheel;
+        private TextBlock shuffleDemoCaption;
+        private Ellipse shuffleDemoGaze;
+        private DateTimeOffset shuffleDemoStarted;
+        private const double ShuffleDemoMarker = .60;
         private Ellipse levelTwoTarget, shufflePuck, levelTwoBullseye;
         private const int LevelTwoHoldMilliseconds = 2000;
         private const int LevelTwoCancelMilliseconds = 1500;
@@ -73,6 +79,8 @@ namespace EyeGazeApiViability
             var instructionsStack = new StackPanel { Width = 1100, Spacing = 22 };
             instructionsStack.Children.Add(levelTwoHeading);
             instructionsStack.Children.Add(levelTwoWords);
+            BuildShuffleInstructionDemo();
+            instructionsStack.Children.Add(shuffleDemoPanel);
             levelTwoInstructionsView = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
                 Margin = new Thickness(80,120,80,40), IsHitTestVisible = false, Child = instructionsStack,
                 Visibility = Visibility.Collapsed };
@@ -114,6 +122,61 @@ namespace EyeGazeApiViability
             levelTwoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
             levelTwoTimer.Tick += LevelTwoTick;
         }
+        // Independent, non-interactive demonstration; never drives game state or diagnostics.
+        private void BuildShuffleInstructionDemo()
+        {
+            shuffleDemoPanel = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center,
+                Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+            var canvas = new Canvas { Width = 350, Height = 240, IsHitTestVisible = false };
+            var circle = new Ellipse { Width = 216, Height = 216,
+                Fill = DwellBrush(Color.FromArgb(255,38,91,150)), Stroke = DwellBrush(Colors.Gold), StrokeThickness = 3 };
+            Canvas.SetLeft(circle, 67); Canvas.SetTop(circle, 12); canvas.Children.Add(circle);
+            var label = DwellText(32, Colors.White);
+            label.Text = "SHOOT"; label.Width = 216;
+            Canvas.SetLeft(label, 67); Canvas.SetTop(label, 98); canvas.Children.Add(label);
+            shuffleDemoWheel = new SharedButtonDwellWheel(canvas);
+            shuffleDemoWheel.SetVisualScale((216-24)/76.0);
+            shuffleDemoWheel.SetReleaseMarker(ShuffleDemoMarker);
+            shuffleDemoGaze = new Ellipse { Width = 14, Height = 14, Fill = DwellBrush(Colors.Cyan),
+                Stroke = DwellBrush(Colors.White), StrokeThickness = 2, IsHitTestVisible = false };
+            Canvas.SetZIndex(shuffleDemoGaze, 101);
+            canvas.Children.Add(shuffleDemoGaze);
+            Canvas.SetTop(shuffleDemoGaze, 113);
+            shuffleDemoPanel.Children.Add(canvas);
+            shuffleDemoCaption = DwellText(27, Colors.White);
+            shuffleDemoPanel.Children.Add(shuffleDemoCaption);
+        }
+        private void StopShuffleInstructionDemo()
+        {
+            shuffleDemoStarted = default(DateTimeOffset);
+            if (shuffleDemoPanel != null) shuffleDemoPanel.Visibility = Visibility.Collapsed;
+            if (shuffleDemoWheel != null) shuffleDemoWheel.Hide();
+        }
+        private void StartShuffleInstructionDemo()
+        {
+            shuffleDemoStarted = DateTimeOffset.UtcNow;
+            shuffleDemoPanel.Visibility = Visibility.Visible;
+            UpdateShuffleInstructionDemo(shuffleDemoStarted);
+        }
+        private void UpdateShuffleInstructionDemo(DateTimeOffset now)
+        {
+            if (shuffleDemoStarted == default(DateTimeOffset)) return;
+            // Alternate release on the rising and falling sides of the actual
+            // three-second triangular power cycle. Release holds at the marker.
+            double elapsed = Math.Max(0,(now-shuffleDemoStarted).TotalMilliseconds);
+            double cycle = elapsed % 10000;
+            bool falling = cycle >= 3800;
+            double t = falling ? cycle-3800 : cycle;
+            double releaseAt = falling ? 6000-3000*ShuffleDemoMarker : 3000*ShuffleDemoMarker;
+            bool released = t >= releaseAt;
+            double phase = Math.Min(t,releaseAt);
+            double power = phase<=3000 ? phase/3000 : (6000-phase)/3000;
+            shuffleDemoWheel.PresentAt(new Point(175,120), power);
+            Canvas.SetLeft(shuffleDemoGaze, (released ? 310 : 175)-7);
+            string caption = released ? "LOOK AWAY — PUCK RELEASED!" :
+                falling && t>=3000 ? "KEEP LOOKING — RING EMPTYING" : "LOOK AT SHOOT — RING FILLING";
+            if (shuffleDemoCaption.Text != caption) shuffleDemoCaption.Text = caption;
+        }
         private void StartLevelTwo()
         {
             BuildLevelTwo();
@@ -141,6 +204,7 @@ namespace EyeGazeApiViability
         private void StopLevelTwo()
         {
             if (levelTwoTimer != null) levelTwoTimer.Stop();
+            StopShuffleInstructionDemo();
             dwellReady = false; mouseInside = false; shuffleSuccessPending = shuffleMistakePending = false; puckStart = dwellNextAt = default(DateTimeOffset);
             dwellTargetMeasurement.CancelHold();
             ResetLevelTwoHold();
@@ -167,6 +231,7 @@ namespace EyeGazeApiViability
         }
         private void ShowLevelTwoInstructions(string title, string words)
         {
+            StopShuffleInstructionDemo();
             HideSessionProgress();
             SetLevelTwoBackPosition(false);
             levelTwoHeading.Text = title;
@@ -198,9 +263,11 @@ namespace EyeGazeApiViability
             };
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
             ShowLevelTwoInstructions(titles[dwellStage], prompts[dwellStage]);
+            if (dwellStage == 3) StartShuffleInstructionDemo();
             levelTwoStatus.Text = "";
             NarrateSkippableInstruction(prompts[dwellStage], AppScreen.LevelTwo, levelTwoBack, () =>
             {
+                StopShuffleInstructionDemo();
                 levelTwoInstructionsView.Visibility = Visibility.Collapsed;
                 PlayPracticeStart();
                 if (dwellStage == 3)
@@ -584,6 +651,11 @@ namespace EyeGazeApiViability
         {
             if (currentScreen != AppScreen.LevelTwo || stopping || exitRequested) return;
             var now = DateTimeOffset.UtcNow;
+            if (shuffleDemoStarted != default(DateTimeOffset))
+            {
+                UpdateShuffleInstructionDemo(now);
+                return;
+            }
             if (puckStart != default(DateTimeOffset))
             {
                 double t = Math.Min(1,(now-puckStart).TotalMilliseconds/1400);
