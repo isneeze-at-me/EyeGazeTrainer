@@ -26,10 +26,18 @@ namespace EyeGazeApiViability
             internal readonly DateTimeOffset[] Starts = new DateTimeOffset[Sizes];
             internal Point Center;
             internal double Scale;
+            internal DateTimeOffset LastPlotSample;
+            internal readonly List<Point> Plot = new List<Point>();
         }
         private readonly List<Trial>[,] history = new List<Trial>[Cells,4];
         private readonly bool[,] dirty = new bool[Cells,4];
         private int pending;
+        // Bounded, quantized target-relative settled offsets; never store screen coordinates or timestamps.
+        private const int PlotLimit = 180;
+        private const string PlotKey = "VirtualGaze.OffsetPlot.V1";
+        private readonly Queue<Point> plotOffsets = new Queue<Point>();
+        private bool plotDirty;
+        public Point[] PlotOffsets { get { return plotOffsets.ToArray(); } }
         private string priorPair = "";
         private string currentPair = "";
         private string pendingPair = "";
@@ -61,6 +69,17 @@ namespace EyeGazeApiViability
             {
                 var settings=ApplicationData.Current.LocalSettings.Values;
                 object v;
+                if(settings.TryGetValue(PlotKey,out v))
+                {
+                    foreach(string entry in Convert.ToString(v).Split(';'))
+                    {
+                        if(entry.Length != 4) continue;
+                        int a=Decode(entry,0), b=Decode(entry,2);
+                        if(a<0||a>1000||b<0||b>1000) continue;
+                        plotOffsets.Enqueue(new Point((a-500)/10.0,(b-500)/10.0));
+                        if(plotOffsets.Count>PlotLimit) plotOffsets.Dequeue();
+                    }
+                }
                 if(settings.TryGetValue(Prefix+"pair",out v)) currentPair=Convert.ToString(v);
                 if(settings.TryGetValue(Prefix+"pendingPair",out v)) pendingPair=Convert.ToString(v);
                 if(settings.TryGetValue(Prefix+"newTargetEvidence",out v)) newTargetEvidence=Math.Max(0,Math.Min(35,Convert.ToInt32(v)));
@@ -81,7 +100,7 @@ namespace EyeGazeApiViability
         // Candidate sizes never exceed the actual visible control's short side.
         public void Observe(ref Hold hold, object key, Kind kind, Point center, double diameter,
             bool circular, double unitsPerMm, double width, double height, Point gaze,
-            DateTimeOffset now, int limit, bool inside)
+            DateTimeOffset now, int limit, bool inside, Point? rawGaze = null)
         {
             if(width<=0||height<=0||unitsPerMm<=0||diameter<=0) { hold=null; return; }
             if(hold!=null && (hold.Key!=key || (now-hold.Last).TotalMilliseconds>300 ||
@@ -98,6 +117,21 @@ namespace EyeGazeApiViability
                     Data=new Trial { Cell=row*7+col, Type=kind, Limit=limit, MaxSize=max } };
             }
             hold.Last=now;
+            // Sample actual raw gaze, not the filtered cursor. The first 200 ms
+            // are excluded as acquisition; one sample every 100 ms avoids oversampling.
+            if(kind==Kind.Target && inside && rawGaze.HasValue &&
+                (now-hold.Started).TotalMilliseconds>=200 &&
+                (hold.LastPlotSample==default(DateTimeOffset)||(now-hold.LastPlotSample).TotalMilliseconds>=100))
+            {
+                var raw=rawGaze.Value;
+                double ox=(raw.X-center.X)/unitsPerMm, oy=(raw.Y-center.Y)/unitsPerMm;
+                if(!double.IsNaN(ox)&&!double.IsNaN(oy)&&Math.Abs(ox)<=50&&Math.Abs(oy)<=50)
+                {
+                    hold.Plot.Add(new Point(Math.Round(ox*10)/10,Math.Round(oy*10)/10));
+                    if(hold.Plot.Count>20) hold.Plot.RemoveAt(0);
+                    hold.LastPlotSample=now;
+                }
+            }
             double dx=Math.Abs(gaze.X-center.X),dy=Math.Abs(gaze.Y-center.Y);
             double needed=2*(circular?Math.Sqrt(dx*dx+dy*dy):Math.Max(dx,dy))/unitsPerMm;
             for(int i=0;i<=hold.Data.MaxSize-5;i++)
@@ -114,6 +148,15 @@ namespace EyeGazeApiViability
             if(!eligible||h==null||(now-h.Last).TotalMilliseconds>300 ||
                 (now-h.Started).TotalMilliseconds<150) return;
             var t=h.Data;
+            if(t.Type==Kind.Target && h.Plot.Count>0)
+            {
+                foreach(var offset in h.Plot)
+                {
+                    plotOffsets.Enqueue(offset);
+                    if(plotOffsets.Count>PlotLimit) plotOffsets.Dequeue();
+                }
+                plotDirty=true;
+            }
             // Quantize downward to 50 ms before saving so reload cannot alter rates.
             for(int i=0;i<Sizes;i++) t.Best[i]=t.Best[i]/50*50;
             var list=history[t.Cell,(int)t.Type]; list.Add(t);
@@ -136,6 +179,11 @@ namespace EyeGazeApiViability
                 }
                 catch { }
             }
+            if(plotDirty) try
+            {
+                ApplicationData.Current.LocalSettings.Values[PlotKey]=string.Join(";",plotOffsets.Select(p=>Encode((int)Math.Round(p.X*10)+500)+Encode((int)Math.Round(p.Y*10)+500)));
+                plotDirty=false;
+            } catch { }
             pending=0;
             SaveConfirmation();
         }
@@ -155,6 +203,7 @@ namespace EyeGazeApiViability
             public double Overall, Interior, Edge, Corner, Accidental;
             public bool HasPair, CancellationVerified;
             public string Trend="";
+            public string Confidence { get { return !HasPair ? "Insufficient data" : !CancellationVerified ? "Low — provisional" : N>=210 && CancellationN>=40 ? "High" : "Moderate"; } }
             public string DwellText { get { return Dwell+" ms"+(HasPair&&CancellationVerified?"":" (provisional)"); } }
             public string SizeText { get { return Size>0?Size+" mm (estimated)":"NA — more practice needed"; } }
             public string Evidence { get { return HasPair ?
@@ -284,7 +333,7 @@ namespace EyeGazeApiViability
         {
             var a=Calculate();
             return "GLOBAL VIRTUAL GAZE RECOMMENDATIONS\r\nSuggested dwell: "+a.DwellText+
-                "\r\nSuggested minimum button size: "+a.SizeText+"\r\n"+a.Evidence+
+                "\r\nSuggested minimum button size: "+a.SizeText+"\r\nConfidence: "+a.Confidence+" (heuristic, not clinical)\r\n"+a.Evidence+
                 "\r\nMenu selections: "+a.MenuN+"; variable releases: "+a.ReleaseN+
                 "\r\nCancellation evidence: "+(a.CancellationN>0?(a.Accidental*100).ToString("0.0")+"% virtual activations":"NA")+
                 "\r\n"+a.Trend+"\r\nVirtual estimates only; actual settings are unchanged.\r\n";

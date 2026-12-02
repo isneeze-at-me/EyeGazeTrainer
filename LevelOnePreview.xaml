@@ -380,25 +380,27 @@
 
         <Border Grid.Column="1" Background="#182B43" BorderBrush="#566D8A"
                 BorderThickness="2" CornerRadius="12" Padding="24">
-          <StackPanel Spacing="10" VerticalAlignment="Center">
-            <TextBlock Text="YOUR PROGRESS" Foreground="White" FontSize="26"
-                       FontWeight="Bold" TextAlignment="Center"/>
+          <Grid RowSpacing="5">
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
             <TextBlock Text="SUGGESTED DWELL TIME" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center"/>
-             <TextBlock x:Name="RecommendedDwellText" Text="1500 ms" Foreground="White" FontSize="32" FontWeight="Bold" TextAlignment="Center"/>
-             <TextBlock x:Name="RecommendedDwellEvidenceText" Text="Starting estimate; awaiting practice" Foreground="#D4E6F8" FontSize="16" TextWrapping="Wrap" TextAlignment="Center"/>
-             <TextBlock Text="SUGGESTED MINIMUM BUTTON SIZE" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center"/>
-             <TextBlock x:Name="RecommendedSizeText" Text="NA" Foreground="White" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
-             <TextBlock Text="Provisional recommendation; does not change active dwell timers." Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
-             <TextBlock Text="▲ Improving    ▼ Declining    — Stable / awaiting history"
-                       Foreground="#D4E6F8" FontSize="19" TextWrapping="Wrap"
-                       TextAlignment="Center"/>
-            <TextBlock Text="Performance trends compare recent practice results. Changes in tracking, positioning, fatigue, or task difficulty can affect the scores."
-                       Foreground="#D4E6F8" FontSize="20" TextWrapping="Wrap"
-                       TextAlignment="Center"/>
-            <TextBlock Text="Choose SKILLS for assessment measures, MAPS for screen locations, or SESSIONS for session history."
-                       Foreground="#9CE4F8" FontSize="19" TextWrapping="Wrap"
-                       TextAlignment="Center"/>
-          </StackPanel>
+            <TextBlock Grid.Row="1" x:Name="RecommendedDwellText" Text="1500 ms" Foreground="White" FontSize="28" FontWeight="Bold" TextAlignment="Center"/>
+            <TextBlock Grid.Row="2" x:Name="RecommendedDwellEvidenceText" Text="Starting estimate; awaiting practice" Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
+            <TextBlock Grid.Row="3" Text="SUGGESTED MINIMUM BUTTON SIZE" Foreground="#9CE4F8" FontSize="21" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap"/>
+            <Viewbox Grid.Row="4" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="260" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Canvas x:Name="MinimumButtonSizeGraphic" Width="260" Height="260" Background="#080F19"/>
+            </Viewbox>
+            <StackPanel Grid.Row="5" Spacing="2">
+              <TextBlock x:Name="RecommendedSizeText" Text="NA" Foreground="White" FontSize="25" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center"/>
+              <TextBlock x:Name="MinimumButtonPlotNote" Foreground="#D4E6F8" FontSize="14" TextWrapping="Wrap" TextAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Grid.Row="6" x:Name="MinimumButtonConfidenceText" Foreground="#9CE4F8" FontSize="16" TextWrapping="Wrap" TextAlignment="Center"/>
+            <TextBlock Grid.Row="7" x:Name="MinimumButtonTrendText" Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
+            <TextBlock Grid.Row="8" x:Name="MinimumButtonCaption" Foreground="#D4E6F8" FontSize="15" TextWrapping="Wrap" TextAlignment="Center"/>
+          </Grid>
         </Border>
       </Grid>
 

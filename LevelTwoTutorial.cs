@@ -337,7 +337,7 @@ namespace EyeGazeApiViability
                 var kind = dwellStage == 1 || (dwellStage == 2 && !repeatReleased) ? VirtualGazeRecommendations.Kind.Cancel :
                     dwellStage == 3 ? VirtualGazeRecommendations.Kind.Release : VirtualGazeRecommendations.Kind.Target;
                 int limit = CurrentDwellLimit;
-                ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside);
+                ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside,raw);
             }
             if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
             if (dwellStage != 3) ObserveJitterAssistance(inside ? levelTwoTarget : null, raw, filtered, now);

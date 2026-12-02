@@ -100,11 +100,11 @@ namespace EyeGazeApiViability
         private VirtualGazeRecommendations.Hold virtualButtonHold, virtualTargetHold;
         private bool VirtualEligible { get { return live && !mouseOnlyFallback && (Application.Current as App)?.IsolationMode == null && displayScale != null; } }
         private void ObserveVirtual(ref VirtualGazeRecommendations.Hold hold, object key, VirtualGazeRecommendations.Kind kind,
-            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside)
+            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside, Point? rawGaze = null)
         {
             if (!VirtualEligible) { hold=null; return; }
             virtualGaze.Observe(ref hold,key,kind,center,size,circle,displayScale.ViewUnitsPerMillimeter,
-                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside);
+                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside,rawGaze);
         }
         private readonly TrainingProgress trainingProgress = new TrainingProgress();
         private readonly TrainingReport trainingReport = new TrainingReport();
@@ -1389,6 +1389,7 @@ namespace EyeGazeApiViability
             var suggestion = virtualGaze.Calculate();
             RecommendedDwellText.Text = suggestion.DwellText;
             RecommendedSizeText.Text = suggestion.SizeText;
+            RenderMinimumButtonSizeGraphic(suggestion);
             RecommendedDwellEvidenceText.Text = suggestion.Evidence + (string.IsNullOrEmpty(suggestion.Trend) ? "" : "\n"+suggestion.Trend);
             // Overall is the existing persistent adaptive accuracy score.
             ReportOverallText.Text = gazeProfile.Acquisitions > 0
@@ -1402,6 +1403,48 @@ namespace EyeGazeApiViability
             SetTrend(ReportJitterTrend, trainingReport.JitterTrend);
             ReportSmoothingText.Text = cursorFilter.SmoothingLevel.ToString() + "%";
             SetSmoothingTrend(ReportSmoothingTrend, trainingReport.SmoothingTrend);
+        }
+
+        // Static, common millimeter scale. Never fabricate missing gaze samples.
+        private void RenderMinimumButtonSizeGraphic(VirtualGazeRecommendations.Result suggestion)
+        {
+            var points = virtualGaze.PlotOffsets;
+            MinimumButtonSizeGraphic.Children.Clear();
+            const double center = 130;
+            double extent = Math.Max(5, suggestion.Size / 2.0);
+            foreach (Point p in points)
+                extent = Math.Max(extent, Math.Max(Math.Abs(p.X), Math.Abs(p.Y)));
+            // Fit every measured point and the recommendation with identical scaling.
+            double scale = 112 / extent;
+            var cyan = new SolidColorBrush(Color.FromArgb(255,105,230,255));
+            foreach (Point p in points)
+            {
+                var dot = new Windows.UI.Xaml.Shapes.Ellipse { Width=4, Height=4, Fill=cyan, Opacity=.8, IsHitTestVisible=false };
+                Canvas.SetLeft(dot,center+p.X*scale-2);
+                Canvas.SetTop(dot,center+p.Y*scale-2);
+                MinimumButtonSizeGraphic.Children.Add(dot);
+            }
+            if (suggestion.HasPair && suggestion.Size > 0)
+            {
+                double diameter = suggestion.Size * scale;
+                var boundary = new Windows.UI.Xaml.Shapes.Ellipse { Width=diameter, Height=diameter,
+                    Stroke=new SolidColorBrush(Colors.Gold), StrokeThickness=3, IsHitTestVisible=false };
+                Canvas.SetLeft(boundary,center-diameter/2);
+                Canvas.SetTop(boundary,center-diameter/2);
+                MinimumButtonSizeGraphic.Children.Add(boundary);
+            }
+            var origin = new Windows.UI.Xaml.Shapes.Ellipse { Width=7, Height=7,
+                Fill=new SolidColorBrush(Colors.White), IsHitTestVisible=false };
+            Canvas.SetLeft(origin,center-3.5);
+            Canvas.SetTop(origin,center-3.5);
+            MinimumButtonSizeGraphic.Children.Add(origin);
+            MinimumButtonPlotNote.Text = points.Length == 0 ? "No measured dots yet — practice to collect data." :
+                points.Length + " recent measured offsets · " + extent.ToString("0.#") + " mm from center to plot edge";
+            MinimumButtonConfidenceText.Text = "Confidence: " + suggestion.Confidence + "  |  Coverage: " + suggestion.Coverage + "/35 regions";
+            MinimumButtonTrendText.Text = string.IsNullOrEmpty(suggestion.Trend) ? "No previous estimate" : suggestion.Trend;
+            MinimumButtonCaption.Text = suggestion.HasPair ?
+                "Cyan: measured gaze · White: target center · Gold: estimated button boundary. Includes edge and corner performance." :
+                "Complete more practice to estimate a reliable button size. Cyan dots show measured gaze; white marks the target center.";
         }
 
         // Both maps use the same screen coordinates and 7x5 region geometry.
@@ -2436,7 +2479,8 @@ namespace EyeGazeApiViability
             var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
             var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
             if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
-                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true);
+                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true,
+                TrainingCanvas.TransformToVisual(this).TransformPoint(rawPoint));
             else virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             ObserveJitterAssistance(inRing ? targetMeasurement : null, rawPoint, p, now);
             if (live && !mouseOnlyFallback)
