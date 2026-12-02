@@ -61,7 +61,7 @@ namespace EyeGazeApiViability
         // A completed round visits every cell of the existing full-screen map.
         private const int TargetsPerLevel = SpatialAccuracyMap.Rows * SpatialAccuracyMap.Columns;
         private const int InterTargetDelayMilliseconds = 500;
-        private readonly LevelOneTargetDiagnostics levelOneDiagnostics = new LevelOneTargetDiagnostics();
+        private readonly LevelOneTargetDiagnostics levelOneDiagnostics = new LevelOneTargetDiagnostics("EyeGazeTrainer.LevelOne.TargetSessions.500ms.V1");
         private readonly List<int> remainingTargetCells = new List<int>();
         private readonly int[] plannedDirections = new int[8];
         private DispatcherTimer targetDelayTimer;
@@ -238,7 +238,8 @@ namespace EyeGazeApiViability
         private bool bonusIntroActive;
         private string tracePath;
         private int targetIndex = -1;
-        private readonly TrainingTargetMeasurement targetMeasurement = new TrainingTargetMeasurement();
+        private const int LevelOneTargetHoldMilliseconds = 500;
+        private readonly TrainingTargetMeasurement targetMeasurement = new TrainingTargetMeasurement(LevelOneTargetHoldMilliseconds);
         private bool completed;
         private bool exitRequested;
         private DispatcherTimer isolationTimer;
@@ -1888,7 +1889,7 @@ namespace EyeGazeApiViability
                 string contents = TherapistTextReport.Build(
                     now, trainingProgress, trainingReport, gazeProfile,
                     spatialAccuracy, spatialJitter, cursorFilter.SmoothingLevel,
-                    gazeProfile.HitBoxScale, TrainingTargetMeasurement.TargetHoldMilliseconds,
+                    gazeProfile.HitBoxScale, LevelOneTargetHoldMilliseconds,
                     (int)ControlDwell.TotalMilliseconds, dwellRecommendation,
                     SkillMetrics, TherapistSkillCategoryNames,
                     new[] { LevelZeroMetricValue(0), LevelZeroMetricValue(1),
@@ -2433,7 +2434,7 @@ namespace EyeGazeApiViability
             var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
             var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
             if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
-                virtualCenter,TargetDiameter,true,virtualPoint,now,TrainingTargetMeasurement.TargetHoldMilliseconds,true);
+                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true);
             else virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             ObserveJitterAssistance(inRing ? targetMeasurement : null, rawPoint, p, now);
             if (live && !mouseOnlyFallback)
@@ -2454,7 +2455,7 @@ namespace EyeGazeApiViability
                     if (!targetArrivalSeconds.HasValue)
                         targetArrivalSeconds = Math.Max(0, (now - targetShownAt).TotalSeconds);
                     if (rawHoldStarted == default(DateTimeOffset)) rawHoldStarted = now;
-                    if (rawHoldMisses == 0 && (now - rawHoldStarted).TotalMilliseconds >= TrainingTargetMeasurement.TargetHoldMilliseconds)
+                    if (rawHoldMisses == 0 && (now - rawHoldStarted).TotalMilliseconds >= LevelOneTargetHoldMilliseconds)
                         rawFirstHoldCompleted = true;
                 }
                 else if (rawHoldStarted != default(DateTimeOffset))
@@ -2470,7 +2471,7 @@ namespace EyeGazeApiViability
                 return;
             }
 
-            // A full 1000ms uninterrupted hold is required for acquisition.
+            // A full 500ms uninterrupted hold is required for acquisition.
             bool acquired = mouseOnlyFallback
                 ? mouseClick : targetMeasurement.Observe(rawPoint, now, true);
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
@@ -3134,7 +3135,7 @@ namespace EyeGazeApiViability
         }
 
         // Reuses SharedButtonDwellWheel rather than a separate custom arc
-        // or numeric countdown. Target completion remains 1000ms; button
+        // or numeric countdown. Target completion is 500ms; button
         // completion continues to use its own 1500ms dwell.
         // Refresh the target's shared radial dwell indicator.
         private void UpdateTargetDwellVisual(bool inside)

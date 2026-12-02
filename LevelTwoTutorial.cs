@@ -412,7 +412,7 @@ namespace EyeGazeApiViability
             dwellStage++;
             BeginDwellStage();
         }
-        // Separate comparable 2000 ms target sessions from Level 1's 1000 ms rounds.
+        // Separate comparable 2000 ms target sessions from Level 1's 500 ms rounds.
         // Raw gaze is retained only in the in-memory shared measurement helper.
         private void ObserveDwellTargetSkills(Point raw, Point filteredLocal, bool assistedInside, DateTimeOffset now)
         {
