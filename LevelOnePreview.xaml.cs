@@ -85,6 +85,8 @@ namespace EyeGazeApiViability
         private sealed class TargetPracticeCoach
         {
             private const string Key = "TargetPracticeCoach.V1";
+            private const double SevereJitterMm = 20;
+            private const double SevereCenterOffset = .75;
             private readonly List<double> offsets = new List<double>(), spreads = new List<double>();
             private readonly Queue<KeyValuePair<DateTimeOffset,Point>> samples = new Queue<KeyValuePair<DateTimeOffset,Point>>();
             private double centerLimit, jitterLimit;
@@ -119,7 +121,9 @@ namespace EyeGazeApiViability
                 // must never redefine the edge as an acceptable center.
                 // Use conservative defaults before the personal history exists.
                 centerLimit=offsets.Count>=10?Math.Min(.50,Math.Max(.20,Percentile(offsets,.75)*1.25)):.50;
-                jitterLimit=spreads.Count>=10?Math.Min(5,Math.Max(1,Percentile(spreads,.75)*1.25)):5;
+                // Below the severe threshold, compare against the learner's
+                // prior performance rather than enforcing a fixed 5 mm ceiling.
+                jitterLimit=spreads.Count>=10?Math.Max(1,Percentile(spreads,.75)*1.25):double.PositiveInfinity;
                 coached=0; lastCoach=lastPraise=-100; centerStreak=jitterStreak=0;
                 ResetHold();
             }
@@ -151,7 +155,8 @@ namespace EyeGazeApiViability
                 if(offset>10 || jitter>100) { centerStreak=jitterStreak=0; return 0; }
                 // A pronounced edge hit warrants immediate guidance, while
                 // smaller deviations still need two consecutive observations.
-                bool obviousEdge=offset>=.75;
+                bool obviousEdge=offset>=SevereCenterOffset;
+                bool severeJitter=jitter>SevereJitterMm;
                 centerStreak=offset>centerLimit?centerStreak+1:0;
                 jitterStreak=jitter>jitterLimit?jitterStreak+1:0;
                 offsets.Add(offset); spreads.Add(jitter);
@@ -161,11 +166,14 @@ namespace EyeGazeApiViability
                     var culture=System.Globalization.CultureInfo.InvariantCulture;
                     ApplicationData.Current.LocalSettings.Values[Key]=string.Join(";",offsets.Select((v,k)=>v.ToString("0.000",culture)+","+spreads[k].ToString("0.000",culture)));
                 } catch { }
-                if(coached>=2 || completedCount-lastCoach<6 || completedCount-lastPraise<3 ||
-                    (!obviousEdge && centerStreak<2 && jitterStreak<2)) return 0;
-                bool centerCue=obviousEdge||centerStreak>=2;
-                int kind=centerCue && jitterStreak>=2 ? 3 : centerCue?1:2;
-                return kind;
+                // Severe errors bypass only the session cap, never the
+                // spacing or narration rules. Ordinary feedback stays capped.
+                if(completedCount-lastCoach<6 || completedCount-lastPraise<3) return 0;
+                bool severe=obviousEdge||severeJitter;
+                if(coached>=2 && !severe) return 0;
+                bool centerCue=obviousEdge||(coached<2 && centerStreak>=2);
+                bool jitterCue=severeJitter||(coached<2 && jitterStreak>=2);
+                return centerCue && jitterCue ? 3 : centerCue ? 1 : jitterCue ? 2 : 0;
             }
             internal void MarkCoach(int count)
             { coached++; lastCoach=count; centerStreak=jitterStreak=0; }
