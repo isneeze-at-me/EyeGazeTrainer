@@ -38,3 +38,6 @@ All seven Level 1/2 instructional pages with Back controls now use SKIP instead.
 
 ## Level 1 target dwell revision
 Level 1 target practice now requires 500 ms of uninterrupted dwell. The radial indicator, raw-hold completion threshold, virtual recommendation observation limit and therapist report use the same named duration. New comparable Level 1 session diagnostics use a separate 500ms storage key; the prior 1000ms session history is retained under its original key. Shared regional maps and virtual records remain available; virtual records carry their own observation limits. Level 2 exercise timings, menu/trivia dwell, 500 ms inter-target interval, target count and geometry are unchanged. Windows build and hardware validation pending.
+
+## Instruction wording cleanup
+Remove user-facing explanations of deferred failed-target retries from Level 1 and Level 2 practice narration and text. Retry behavior, diagnostics, and progress remain unchanged.

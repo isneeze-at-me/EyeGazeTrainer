@@ -2154,7 +2154,7 @@ namespace EyeGazeApiViability
             // Explain the purpose before giving task-specific directions.
             // Both pages advance only after narration (or its reading-time fallback).
             const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
-            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Missed targets return at the end. Take your time.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
             NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>

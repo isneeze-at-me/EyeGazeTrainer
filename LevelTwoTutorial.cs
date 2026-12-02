@@ -294,8 +294,8 @@ namespace EyeGazeApiViability
             // Each practice starts with its learning purpose and specific action.
             string[] prompts = {
                 "This practice helps you develop steady gaze and complete longer selections across the entire screen. Look at the center of each of the 35 circles and hold your gaze for two seconds, until the timer fills. Take your time.",
-                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes. If the timer fills, that circle will return at the end.",
-                "This practice teaches you to cancel a selection and then deliberately complete it. Look at the center of the circle until the timer starts, then look away before it fills. Return to the same circle and hold your gaze for one full second until it is selected. Complete this sequence at each of fifteen locations. If you make a mistake, that location returns at the end and you start the sequence again.",
+                "This practice teaches you how to stop an unwanted selection before it happens. Look at the center of the circle until the timer begins, then look away before it fills. You have one and a half seconds before the selection completes.",
+                "This practice teaches you to cancel a selection and then deliberately complete it. Look at the center of the circle until the timer starts, then look away before it fills. Return to the same circle and hold your gaze for one full second until it is selected. Complete this sequence at each of fifteen locations.",
                 "Great job! On to shuffleboard. This bonus round lets you practice choosing exactly when to look away. Look at Shoot to build power. The ring fills and empties. The scoring area moves each turn. Look away when the ring reaches the yellow marker to release the puck into the middle three-point zone."
             };
             string[] titles = { "HOLD AND SELECT", "CANCEL A SELECTION", "RELEASE AND REPEAT", "SHUFFLEBOARD BONUS ROUND" };
