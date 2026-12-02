@@ -11,17 +11,19 @@ using Windows.Storage;
 namespace EyeGazeApiViability
 {
     /// <summary>
-    /// Shared physical-size conversion, with an optional 85 mm PCEye 5
-    /// middle-camera-area reference. The reference length is provisional.
+    /// Shared physical-size conversion, with an optional 56 mm PCEye 5
+    /// middle-camera-area reference, as specified for this project.
     /// No ruler or Tobii calibration APIs are used.
     /// </summary>
     internal sealed class DisplayScaleManager
     {
-        public const double ReferenceWidthMillimeters = 85.0;
+        public const double ReferenceWidthMillimeters = 56.0;
         private const double FallbackViewDpi = 96.0;
         public const double LevelOneDiameterMillimeters = 55.0;
         public const double BullseyeDiameterMillimeters = 3.5;
-        private const string SettingPrefix = "DisplaySizeAdjustment.V1.";
+        // Old adjustments used an 85 mm reference and cannot be assumed correct.
+        // Start from Windows DPI until the user aligns the new 56 mm bar.
+        private const string SettingPrefix = "DisplaySizeAdjustment.V2.";
         private const double MinimumViewUnitsPerMillimeter = 0.05;
         private const double MaximumViewUnitsPerMillimeter = 30.0;
 

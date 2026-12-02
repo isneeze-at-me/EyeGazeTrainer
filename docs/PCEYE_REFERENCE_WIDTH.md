@@ -1,0 +1,3 @@
+# PCEye 5 center camera reference
+
+The physical reference width is 56 mm, replacing the earlier provisional 85 mm. The settings reference bar and physical conversion use this shared constant. The display-adjustment key is versioned to V2 so old 85 mm-derived adjustments are not silently reused; Windows DPI is used until the user aligns and saves the new bar. Existing recorded diagnostics remain unchanged; historical estimated millimeters may not be comparable to new measurements. The 56 mm dimension is user-specified, not independently measured. Windows build and hardware verification pending.
