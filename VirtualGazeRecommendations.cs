@@ -203,6 +203,8 @@ namespace EyeGazeApiViability
             public int Dwell=1500, Size, Coverage, N, CancellationN, MenuN, ReleaseN;
             // Display-only early size estimates never become a confirmed pair.
             public int PreliminarySize, PlotN;
+            public double PlotDiameter95;
+            public int PendingSize, PendingDwell;
             public bool PendingCandidate;
             public string WithheldReason="";
             public int DisplaySize { get { return HasPair ? Size : PreliminarySize; } }
@@ -241,7 +243,8 @@ namespace EyeGazeApiViability
             {
                 var radii=plotOffsets.Select(p=>Math.Sqrt(p.X*p.X+p.Y*p.Y)).OrderBy(r=>r).ToArray();
                 int index=(int)Math.Ceiling(radii.Length*.95)-1;
-                result.PreliminarySize=Math.Max(5,(int)Math.Ceiling(2*radii[index]));
+                result.PlotDiameter95=2*radii[index];
+                result.PreliminarySize=Math.Max(5,(int)Math.Ceiling(result.PlotDiameter95));
             }
             return result;
         }
@@ -260,8 +263,11 @@ namespace EyeGazeApiViability
                 return result;
             }
             Result provisional=null, firstVerified=null, existing=null;
-            for(int dwell=250;dwell<=2000;dwell+=50)
+            // The feature recommends a minimum physical button size.
+            // Within each cancellation-confidence tier, minimize size first,
+            // then choose the shortest dwell that passes every guardrail.
             for(int size=5;size<=80;size++)
+            for(int dwell=250;dwell<=2000;dwell+=50)
             {
                 int n=0,yes=0,cancelN=0,cancelYes=0, menuN=0,menuYes=0,cover=0;
                 int[] groupN=new int[3],groupYes=new int[3];
@@ -301,7 +307,7 @@ namespace EyeGazeApiViability
                 if(cancelN>=10&&accidental>.05) continue;
                 var candidate=new Result { HasPair=true, Dwell=dwell, Size=size, Coverage=cover,N=n,
                     Overall=all,Interior=center,Edge=edge,Corner=corner, CancellationN=cancelN,
-                    Accidental=accidental,CancellationVerified=cancelN>=20,MenuN=result.MenuN,ReleaseN=result.ReleaseN,PlotN=result.PlotN };
+                    Accidental=accidental,CancellationVerified=cancelN>=20,MenuN=result.MenuN,ReleaseN=result.ReleaseN,PlotN=result.PlotN,PlotDiameter95=result.PlotDiameter95 };
                 if(dwell+"/"+size==currentPair) existing=candidate;
                 if(candidate.CancellationVerified && firstVerified==null) firstVerified=candidate;
                 if(provisional==null) provisional=candidate;
@@ -336,11 +342,14 @@ namespace EyeGazeApiViability
             if(existing!=null)
             {
                 var stable=Track(existing);
-                stable.Trend += " | awaiting confirmation of new estimate";
+                stable.PendingSize=preferred.Size; stable.PendingDwell=preferred.Dwell;
+                stable.Trend += " | candidate "+preferred.Size+" mm / "+preferred.Dwell+" ms awaiting confirmation ("+newTargetEvidence+"/35 targets"+
+                    (firstVerified!=null?", "+newCancellationEvidence+"/10 cancellations":"")+")";
                 return stable;
             }
             result.PreliminarySize=preferred.Size;
             result.PendingCandidate=true;
+            result.PendingSize=preferred.Size; result.PendingDwell=preferred.Dwell;
             result.WithheldReason="candidate awaits confirmation: "+newTargetEvidence+"/35 additional targets"+
                 (firstVerified!=null ? ", "+newCancellationEvidence+"/10 cancellation trials" : "");
             result.Trend="New estimate awaiting additional practice";
@@ -366,6 +375,8 @@ namespace EyeGazeApiViability
                 "\r\nSuggested minimum button size: "+a.SizeText+"\r\nConfidence: "+a.Confidence+" (heuristic, not clinical)\r\n"+a.Evidence+
                 "\r\nMenu selections: "+a.MenuN+"; variable releases: "+a.ReleaseN+
                 "\r\nGaze offsets retained: "+a.PlotN+" (individual samples, not target attempts)"+
+                "\r\nRecent 95% target-centered gaze diameter: "+(a.PlotN>=MinimumPlotEstimateSamples?a.PlotDiameter95.ToString("0.0")+" mm":"NA")+
+                "\r\nPending virtual pair: "+(a.PendingSize>0?a.PendingSize+" mm / "+a.PendingDwell+" ms":"none")+
                 "\r\nSize basis: "+(a.HasPair?"validated virtual pair":a.PendingCandidate?"qualifying candidate pending confirmation":a.PreliminarySize>0?"95% of retained raw target-relative offsets; not dwell-tested":"not enough measured offsets")+ 
                 "\r\nCancellation evidence: "+(a.HasPair&&a.CancellationN>0?(a.Accidental*100).ToString("0.0")+"% virtual activations":a.CancellationN+" recorded trials; rate not validated")+
                 "\r\n"+a.Trend+"\r\nVirtual estimates only; actual settings are unchanged.\r\n";

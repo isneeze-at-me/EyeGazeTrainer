@@ -1449,6 +1449,19 @@ namespace EyeGazeApiViability
                 Canvas.SetTop(dot,centerY+p.Y*scale-2);
                 MinimumButtonSizeGraphic.Children.Add(dot);
             }
+            // Compare recent settled dispersion with the historical virtual
+            // control recommendation at the same physical scale. Never
+            // imply that a small recent cluster proves safe selection.
+            if (suggestion.PlotN >= 30 && suggestion.PlotDiameter95 > 0 &&
+                (suggestion.DisplaySize <= 0 || Math.Abs(suggestion.DisplaySize-suggestion.PlotDiameter95) >= 1))
+            {
+                double clusterDiameter = suggestion.PlotDiameter95 * scale;
+                var cluster = new Windows.UI.Xaml.Shapes.Ellipse { Width=clusterDiameter, Height=clusterDiameter,
+                    Stroke=cyan, StrokeThickness=1.5, StrokeDashArray=new DoubleCollection { 2, 2 }, IsHitTestVisible=false };
+                Canvas.SetLeft(cluster,centerX-clusterDiameter/2);
+                Canvas.SetTop(cluster,centerY-clusterDiameter/2);
+                MinimumButtonSizeGraphic.Children.Add(cluster);
+            }
             if (suggestion.DisplaySize > 0)
             {
                 double diameter = suggestion.DisplaySize * scale;
@@ -1468,13 +1481,15 @@ namespace EyeGazeApiViability
             MinimumButtonPlotNote.Text = (points.Length == 0 ? "No measured dots yet" :
                 points.Length + " recent gaze samples") + " · Actual-size estimate (" +
                 (displayScale?.HasSavedAdjustment == true ? "Manual Calibration" : "Windows DPI") + ")";
+            if (suggestion.PlotN >= 30)
+                MinimumButtonPlotNote.Text += " · Recent 95% gaze diameter: " + suggestion.PlotDiameter95.ToString("0.0") + " mm";
             if (suggestion.DisplaySize * scale > Math.Min(width, height) && suggestion.DisplaySize > 0)
                 MinimumButtonPlotNote.Text += " · Circle exceeds plot area; clipped, not scaled.";
             MinimumButtonConfidenceText.Text = "Confidence: " + suggestion.Confidence + "  |  Coverage: " + suggestion.Coverage + "/35 regions";
             MinimumButtonTrendText.Text = string.IsNullOrEmpty(suggestion.Trend) ? "No previous estimate" : suggestion.Trend;
             MinimumButtonCaption.Text = suggestion.HasPair ?
-                "Cyan: measured gaze · White: target center · Gold: estimated button boundary. Includes edge and corner performance." :
-                suggestion.PendingCandidate ? "Dashed gold: provisional virtual button size awaiting confirmation." :
+                "Cyan: recent gaze (dashed: 95% diameter) · Gold: smallest qualifying virtual button. Includes acquisition, dwell and regional reliability." :
+                suggestion.PendingCandidate ? "Dashed cyan: recent 95% gaze diameter. Dashed gold: provisional minimum virtual size awaiting confirmation." :
                 suggestion.DisplaySize > 0 ? "Dashed gold: preliminary diameter containing 95% of recent gaze samples. Not yet validated for dwell or all screen regions." :
                 "At least 30 measured gaze samples are needed for a preliminary size. Cyan dots show measured gaze; white marks the target center.";
         }
