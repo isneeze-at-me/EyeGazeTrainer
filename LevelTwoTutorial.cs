@@ -224,18 +224,24 @@ namespace EyeGazeApiViability
             {
                 int col = dwellCell % SpatialAccuracyMap.Columns, row = dwellCell / SpatialAccuracyMap.Columns;
                 dwellCenter = new Point((col + .5)*w/SpatialAccuracyMap.Columns, (row + .5)*h/SpatialAccuracyMap.Rows);
-                bool right = row == 0 && dwellCenter.X < w/2;
-                SetLevelTwoBackPosition(right);
                 levelTwoStatus.VerticalAlignment = row == 0 ? VerticalAlignment.Bottom : VerticalAlignment.Top;
                 levelTwoStatus.Margin = new Thickness(20,16,20,16);
             }
             else dwellCenter = new Point(Clamp(dwellCenter.X, 90, w-90), Clamp(dwellCenter.Y, 145, h-85));
-            if (dwellStage != 0 || levelTwoInstructionsView.Visibility == Visibility.Visible) SetLevelTwoBackPosition(false);
             // Nominal 160 DIP; fit inside each grid cell on smaller displays.
             double size = dwellStage == 3 ? 64 : dwellStage == 0 ?
                 Math.Min(160, Math.Min(w/SpatialAccuracyMap.Columns, h/SpatialAccuracyMap.Rows)-12) :
                 dwellStage == 2 ? Math.Min(LevelTwoRepeatDiameter, Math.Min(w-24, h-158)) : 112;
             size = Math.Max(24, size);
+            // All three practice sessions share the same corner avoidance.
+            // Include the visible radial dwell wheel and assisted hit region.
+            double radius = Math.Max(size/2 + 8, Math.Max(46, size/2 * gazeProfile.HitBoxScale));
+            double backWidth = Math.Max(levelTwoBack.ActualWidth, levelTwoBack.MinWidth);
+            double backHeight = Math.Max(levelTwoBack.ActualHeight, levelTwoBack.MinHeight);
+            bool overlapsLeft = dwellCenter.Y - radius < 16 + backHeight + 4 &&
+                dwellCenter.X - radius < 20 + backWidth + 4;
+            SetLevelTwoBackPosition(dwellStage != 3 &&
+                levelTwoInstructionsView.Visibility != Visibility.Visible && overlapsLeft);
             levelTwoTarget.Width = levelTwoTarget.Height = size;
             Canvas.SetLeft(levelTwoTarget, dwellCenter.X-size/2); Canvas.SetTop(levelTwoTarget, dwellCenter.Y-size/2);
             Canvas.SetLeft(levelTwoBullseye, dwellCenter.X-7); Canvas.SetTop(levelTwoBullseye, dwellCenter.Y-7);
