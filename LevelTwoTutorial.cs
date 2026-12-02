@@ -54,6 +54,10 @@ namespace EyeGazeApiViability
         private const int RepeatReturnStableMilliseconds = 150;
         private DateTimeOffset repeatReturnInside;
         private double releasePower, puckEnd;
+        private bool shuffleRebound;
+        private const double ShuffleBackWall = 8;
+        private const double ShuffleImpactMilliseconds = 900;
+        private const double ShuffleReboundMilliseconds = 800;
         private const double ShuffleBoardWidth = 300, ShuffleBoardLength = 720;
         private const double ShufflePuckStart = 680;
         private const double ShuffleShootDiameter = 300;
@@ -651,7 +655,12 @@ namespace EyeGazeApiViability
             shuffleScore += points;
             shuffleSuccessPending = points > 0;
             shuffleMistakePending = points == 0;
-            puckEnd = error > 12 ? -35 : points == 3 ? 30 : points == 2 ? 90 : points == 1 ? 150 : 285;
+            // Overpowered shots hit the inside edge of the back rail, then
+            // rebound toward the player. Greater excess power travels farther.
+            // Keep the existing zero-point outcome in the unscored area.
+            shuffleRebound = error > 12;
+            puckEnd = shuffleRebound ? Math.Min(ShufflePuckStart, 220 + (error-12)*4) :
+                points == 3 ? 30 : points == 2 ? 90 : points == 1 ? 150 : 285;
             puckStart = now; dwellReady = false; ResetLevelTwoHold();
             levelTwoTarget.Visibility = Visibility.Collapsed; levelTwoPower.Text = "";
             levelTwoStatus.Text = (points == 3 ? "Perfect!" : points == 2 ? "Great!" : points == 1 ? "Good!" : error > 0 ? "Too far" : "Too short") +
@@ -668,12 +677,30 @@ namespace EyeGazeApiViability
             }
             if (puckStart != default(DateTimeOffset))
             {
-                double t = Math.Min(1,(now-puckStart).TotalMilliseconds/1400);
-                Canvas.SetTop(shufflePuck, ShufflePuckStart+(puckEnd-ShufflePuckStart)*(1-Math.Pow(1-t,2)));
-                if (t < 1) return;
+                double elapsed = Math.Max(0,(now-puckStart).TotalMilliseconds);
+                double travelDuration = shuffleRebound ? ShuffleImpactMilliseconds+ShuffleReboundMilliseconds : 1400;
+                double position;
+                if (shuffleRebound && elapsed < ShuffleImpactMilliseconds)
+                {
+                    double t = elapsed/ShuffleImpactMilliseconds;
+                    // Decelerate on approach, but retain nonzero impact velocity.
+                    position = ShufflePuckStart+(ShuffleBackWall-ShufflePuckStart)*(1.4*t-.4*t*t);
+                }
+                else if (shuffleRebound)
+                {
+                    double t = Math.Min(1,(elapsed-ShuffleImpactMilliseconds)/ShuffleReboundMilliseconds);
+                    position = ShuffleBackWall+(puckEnd-ShuffleBackWall)*(1-Math.Pow(1-t,2));
+                }
+                else
+                {
+                    double t = Math.Min(1,elapsed/travelDuration);
+                    position = ShufflePuckStart+(puckEnd-ShufflePuckStart)*(1-Math.Pow(1-t,2));
+                }
+                Canvas.SetTop(shufflePuck,position);
+                if (elapsed < travelDuration) return;
                 if (shuffleSuccessPending) { shuffleSuccessPending = false; PlayPracticeSuccess(); }
                 if (shuffleMistakePending) { shuffleMistakePending = false; PlayPracticeMistake(); }
-                if ((now-puckStart).TotalMilliseconds < 2200) return;
+                if (elapsed < travelDuration+800) return;
                 puckStart = default(DateTimeOffset);
                 dwellTrial++;
                 UpdateLevelTwoProgress();

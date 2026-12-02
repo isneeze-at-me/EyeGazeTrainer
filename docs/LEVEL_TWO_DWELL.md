@@ -41,3 +41,6 @@ The shuffleboard introduction includes an independent, non-interactive animated 
 
 ## Shuffleboard demonstration eye icon
 The instructional gaze dot is replaced by a non-interactive 36 × 24 DIP white eyeball with blue iris, black pupil and white highlight. It moves between the same center and look-away positions at the existing release timing. No game mechanics or diagnostic changes. Windows visual verification pending.
+
+## Shuffleboard back-rail rebound
+Overpowered shots (release more than 12 percentage points above the marker) now travel to the inside edge of the back rail (puck top at 8 DIP), reverse direction, and decelerate to a stop on the board. Rebound distance increases with excess power and stays in the unscored region; no puck travels off the board. Approach takes 900 ms, rebound 800 ms, followed by the existing 800 ms result hold. Ordinary shots retain their 1400 ms travel. Scoring, release thresholds, shot count, and sound rules remain unchanged; result audio waits until the puck stops. Windows visual verification pending.
