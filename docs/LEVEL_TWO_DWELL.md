@@ -59,3 +59,6 @@ Metric 1 now averages the elapsed time from first raw gaze entry into the native
 
 ## Dwell acquisition stability tolerance update
 Increase the raw-gaze stability radius from 2 to 8 estimated mm as requested. Retain the 150 ms window, three-sample minimum, gap rejection and backdated onset. Version acquisition history to V3 so 2 mm observations are preserved but not mixed into new averages/trends. All other diagnostics and gameplay remain unchanged. Windows verification pending.
+
+## Dwell acquisition tolerance: 5 mm
+Replace the 8 mm stability radius with 5 estimated physical mm. Keep the 150 ms confirmation window, three-sample minimum, gap rejection and backdated fixation onset. Acquisition metric history uses V4 to preserve but not mix prior tolerance versions. All other measurements and gameplay remain unchanged. Windows verification pending.
