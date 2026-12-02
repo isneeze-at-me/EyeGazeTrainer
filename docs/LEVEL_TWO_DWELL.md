@@ -20,3 +20,6 @@ Nominal 160 DIP circles (reduced to fit small grid cells), white center bullseye
 
 ## Cancellation exercise revision
 Exercise 2 (Cancel a Selection) now uses 1500 ms both for the visible activation threshold and the virtual measurement observation limit. Exercise 1 remains 2000 ms; Exercise 3 remains 1000 ms. Shuffleboard unchanged.
+
+## Session 2 and 3 target/release revision
+Session 2 retains 1500 ms cancellation dwell and its 112 DIP circle, now with the same 14 DIP center bullseye as Session 1. Session 3 uses an explicit 1000 ms dwell constant (already the prior effective duration), a nominal 160 DIP circle rather than 112 DIP, clamped on small displays, and the same noninteractive bullseye. After each of the first two completed selections at a location, required release is a distinct rearm state: confirm 120 ms outside before accepting a new hold, ignore boundary flicker, and do not play mistake audio or record a failed hold for the required release. Tracking interruptions preserve the pending release and restart its confirmation. Actual interrupted new holds remain eligible for mistake feedback. Instructions updated to mention center and one-second repeat dwell. Windows build and gaze verification pending.
