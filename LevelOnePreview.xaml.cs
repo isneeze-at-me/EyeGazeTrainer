@@ -2160,7 +2160,7 @@ namespace EyeGazeApiViability
             // Explain the purpose before giving task-specific directions.
             // Both pages advance only after narration (or its reading-time fallback).
             const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
-            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Take your time.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the target is selected. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
             if (lessonExample == null) lessonExample = new InstructionAnimation(LessonInstructionExample);
@@ -3216,22 +3216,12 @@ namespace EyeGazeApiViability
         // Refresh the target's shared radial dwell indicator.
         private void UpdateTargetDwellVisual(bool inside)
         {
-            if (!inside || currentScreen != AppScreen.Lesson ||
-                TargetRing.Visibility != Visibility.Visible)
-            {
-                HideTargetDwellVisual();
-                return;
-            }
-
-            Point center = TargetCenter();
-            Point origin = TrainingCanvas.TransformToVisual(CursorOverlay)
-                                         .TransformPoint(new Point(0, 0));
-            targetDwellWheel.PresentAt(
-                new Point(center.X + origin.X, center.Y + origin.Y),
-                targetMeasurement.HoldProgress);
+            // Level 1 trains direct target acquisition without visible dwell
+            // feedback. Keep the measurement/hold logic and shared wheel
+            // elsewhere unchanged.
+            HideTargetDwellVisual();
         }
 
-        // Clear the visible target dwell progress.
         private void HideTargetDwellVisual()
         {
             targetDwellWheel.Hide();

@@ -99,7 +99,27 @@ namespace EyeGazeApiViability
                 }
                 EyeAt(x,y); return;
             }
-            // Timings match the practice: 500, 2000, 1500 and 1000 ms.
+            if (mode == Mode.Target)
+            {
+                // Show successive target acquisitions, with a visible eye
+                // approach followed by the actual 500 ms steady hold. No
+                // dwell wheel: the example matches Level 1 practice.
+                const double cycleMs = 2400;
+                double t1 = ms % cycleMs;
+                bool right = ((long)(ms / cycleMs) % 2) == 0;
+                double from = right ? 90 : 350, to = right ? 350 : 90;
+                double fraction = Math.Min(1, t1 / 600);
+                double eased = fraction*fraction*(3-2*fraction);
+                bool selected = t1 >= 1100;
+                TargetAt(to,84);
+                target.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+                targetCircle.Stroke = Brush(Colors.Gold);
+                EyeAt(from+(to-from)*eased,84);
+                wheel.Hide();
+                Text(t1 < 600 ? "LOOK AT THE TARGET" : selected ? "SUCCESS!" : "HOLD YOUR GAZE");
+                return;
+            }
+            // Timings match the practice: 2000, 1500 and 1000 ms.
             double duration=mode==Mode.Target?500:mode==Mode.Hold?2000:mode==Mode.Cancel?1500:mode==Mode.Repeat?1000:1500;
             double cycle=mode==Mode.Repeat?4100:duration+2100;
             double t=ms%cycle;
