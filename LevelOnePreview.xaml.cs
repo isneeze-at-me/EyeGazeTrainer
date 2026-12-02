@@ -79,6 +79,110 @@ namespace EyeGazeApiViability
         private bool rawFirstHoldCompleted;
         private bool backOnRight;
         private readonly Random placementRandom = new Random();
+        // Shared fixed-target coaching. Persist only per-hold aggregate
+        // center error and RMS spread, never raw gaze coordinates.
+        private readonly TargetPracticeCoach targetCoach = new TargetPracticeCoach();
+        private sealed class TargetPracticeCoach
+        {
+            private const string Key = "TargetPracticeCoach.V1";
+            private readonly List<double> offsets = new List<double>(), spreads = new List<double>();
+            private readonly Queue<KeyValuePair<DateTimeOffset,Point>> samples = new Queue<KeyValuePair<DateTimeOffset,Point>>();
+            private double centerLimit, jitterLimit;
+            private int coached, lastCoach, lastPraise, centerStreak, jitterStreak;
+            private DateTimeOffset lastSample;
+            private bool invalid;
+            internal TargetPracticeCoach()
+            {
+                try
+                {
+                    object value;
+                    if (ApplicationData.Current.LocalSettings.Values.TryGetValue(Key,out value))
+                        foreach (string row in Convert.ToString(value).Split(';'))
+                        {
+                            var parts=row.Split(',');
+                            double a,b;
+                            if(parts.Length==2 && double.TryParse(parts[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out a) &&
+                                double.TryParse(parts[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out b) &&
+                                a>=0 && a<=10 && b>=0 && b<=100)
+                            { offsets.Add(a); spreads.Add(b); }
+                        }
+                } catch { }
+            }
+            private static double Percentile(List<double> data,double fraction)
+            {
+                var ordered=data.OrderBy(v=>v).ToArray();
+                return ordered[(int)Math.Ceiling(ordered.Length*fraction)-1];
+            }
+            internal void Begin()
+            {
+                // Freeze a robust personal baseline for the session. Without
+                // enough history, collect silently instead of guessing ability.
+                centerLimit=offsets.Count>=10?Math.Max(.20,Percentile(offsets,.75)*1.25):double.PositiveInfinity;
+                jitterLimit=spreads.Count>=10?Math.Max(1,Percentile(spreads,.75)*1.25):double.PositiveInfinity;
+                coached=0; lastCoach=lastPraise=-100; centerStreak=jitterStreak=0;
+                ResetHold();
+            }
+            internal void ResetHold()
+            { samples.Clear(); lastSample=default(DateTimeOffset); invalid=false; }
+            internal void Observe(Point raw,DateTimeOffset now,bool inside)
+            {
+                if(double.IsNaN(raw.X)||double.IsNaN(raw.Y)||double.IsInfinity(raw.X)||double.IsInfinity(raw.Y) ||
+                    (lastSample!=default(DateTimeOffset)&&(now-lastSample).TotalMilliseconds>300))
+                { samples.Clear(); invalid=true; }
+                lastSample=now;
+                if(!inside) return; // retain the final inside window for cancellation drills
+                if(invalid) return;
+                samples.Enqueue(new KeyValuePair<DateTimeOffset,Point>(now,raw));
+                while(samples.Count>120 || (now-samples.Peek().Key).TotalMilliseconds>300) samples.Dequeue();
+            }
+            internal int Finish(Point center,double radius,double unitsPerMm,int completedCount)
+            {
+                if(invalid || radius<=0 || unitsPerMm<=0 || samples.Count<3 ||
+                    (samples.Last().Key-samples.Peek().Key).TotalMilliseconds<100)
+                { centerStreak=jitterStreak=0; return 0; }
+                double x=samples.Average(p=>p.Value.X), y=samples.Average(p=>p.Value.Y);
+                double dx=x-center.X,dy=y-center.Y;
+                double offset=Math.Sqrt(dx*dx+dy*dy)/radius;
+                double jitter=Math.Sqrt(samples.Average(p=>(p.Value.X-x)*(p.Value.X-x)+(p.Value.Y-y)*(p.Value.Y-y)))/unitsPerMm;
+                if(offset>10 || jitter>100) { centerStreak=jitterStreak=0; return 0; }
+                centerStreak=offset>centerLimit?centerStreak+1:0;
+                jitterStreak=jitter>jitterLimit?jitterStreak+1:0;
+                offsets.Add(offset); spreads.Add(jitter);
+                while(offsets.Count>120) { offsets.RemoveAt(0); spreads.RemoveAt(0); }
+                try
+                {
+                    var culture=System.Globalization.CultureInfo.InvariantCulture;
+                    ApplicationData.Current.LocalSettings.Values[Key]=string.Join(";",offsets.Select((v,k)=>v.ToString("0.000",culture)+","+spreads[k].ToString("0.000",culture)));
+                } catch { }
+                if(coached>=2 || completedCount-lastCoach<6 || completedCount-lastPraise<3 ||
+                    (centerStreak<2 && jitterStreak<2)) return 0;
+                int kind=centerStreak>=2 && jitterStreak>=2 ? 3 : centerStreak>=2?1:2;
+                return kind;
+            }
+            internal void MarkCoach(int count)
+            { coached++; lastCoach=count; centerStreak=jitterStreak=0; }
+            internal bool CanPraise(int count) { return count-lastCoach>=3; }
+            internal void MarkPraise(int count) { lastPraise=count; }
+        }
+        private bool SpeakTargetCoaching(int kind,int count,AppScreen screen)
+        {
+            if(kind==0 || lessonNarrationPlayer!=null || lessonNarrationSynth!=null) return false;
+            string words=kind==1?ChooseEncouragement("Target-center",
+                "Try looking directly at the small center dot.",
+                "On the next circle, aim your gaze toward the center.",
+                "Bring your focus gently to the middle of the target."):
+                kind==2?ChooseEncouragement("Target-steady",
+                "Try keeping your gaze steady while you hold.",
+                "Relax and keep your eyes comfortably on one spot.",
+                "Take your time and hold your gaze as steadily as you can."):
+                ChooseEncouragement("Target-both",
+                "Aim for the center dot and hold your gaze steady.",
+                "Try focusing on the middle and keeping your eyes still.",
+                "Take your time, look at the center, and maintain a steady gaze.");
+            targetCoach.MarkCoach(count);
+            _=NarrateLessonAsync(words,screen,null);
+            return true;
+        }
         private readonly Random encouragementRandom = new Random();
         private readonly Dictionary<string, int> lastEncouragement = new Dictionary<string, int>();
 
@@ -2536,6 +2640,7 @@ namespace EyeGazeApiViability
             Point center = TargetCenter();
             bool inRing = AdaptiveHitTesting.ContainsCircle(
                 p, center, TargetDiameter, gazeProfile.HitBoxScale);
+            if (VirtualEligible) targetCoach.Observe(rawPoint,now,inRing);
             var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
             var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
             if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
@@ -2583,6 +2688,7 @@ namespace EyeGazeApiViability
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
             if (!acquired) return;
             PlayPracticeSuccess();
+            int coachingKind = VirtualEligible ? targetCoach.Finish(center,TargetDiameter/2,displayScale.ViewUnitsPerMillimeter,targetIndex+1) : 0;
             virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             TargetRing.StrokeThickness = 8;
             UpdateTargetDwellVisual(false);
@@ -2637,7 +2743,7 @@ namespace EyeGazeApiViability
                 return;
             }
             ScheduleNextTarget();
-            SpeakTargetMilestone(targetIndex);
+            if (!SpeakTargetCoaching(coachingKind,targetIndex,AppScreen.Lesson)) SpeakTargetMilestone(targetIndex);
         }
 
         // Short, audio-only encouragement at each ten-target milestone.
@@ -2645,6 +2751,7 @@ namespace EyeGazeApiViability
         // target interval, change scoring, or display instructional text.
         private void SpeakTargetMilestone(int selectedCount)
         {
+            if (!targetCoach.CanPraise(selectedCount) || lessonNarrationPlayer!=null || lessonNarrationSynth!=null) return;
             string encouragement;
             switch (selectedCount)
             {
@@ -2672,6 +2779,7 @@ namespace EyeGazeApiViability
                 default:
                     return;
             }
+            targetCoach.MarkPraise(selectedCount);
             _ = NarrateLessonAsync(encouragement, AppScreen.Lesson, null);
         }
 
@@ -3031,6 +3139,7 @@ namespace EyeGazeApiViability
             remainingTargetCells.AddRange(Enumerable.Range(0, TargetsPerLevel));
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
+            targetCoach.Begin();
             SetLessonBackPosition(false);
             HideSessionProgress();
             targetMeasurement.CancelHold();
@@ -3137,6 +3246,7 @@ namespace EyeGazeApiViability
         // the introduction, blank interval, or previous target's dwell.
         private void PresentNextTarget()
         {
+            targetCoach.ResetHold();
             virtualTargetHold = null;
             if (stopping || exitRequested || completed || lessonIntroActive ||
                 currentScreen != AppScreen.Lesson || (remainingTargetCells.Count == 0 && failedLevelOneTargets.Count == 0) ||

@@ -323,6 +323,7 @@ namespace EyeGazeApiViability
             dwellRepeatReleasePending = false;
             dwellTargetMeasurement.CancelHold();
             dwellAcquisition.Reset();
+            targetCoach.ResetHold();
             if (targetDwellWheel != null) targetDwellWheel.Hide();
         }
         private void InterruptLevelTwoTracking()
@@ -349,6 +350,7 @@ namespace EyeGazeApiViability
         private void BeginDwellStage()
         {
             dwellReady = false; dwellTrial = 0;
+            targetCoach.Begin();
             pendingDwellCells.Clear(); failedDwellCells.Clear(); repeatReleased = false;
             if (dwellStage != 3)
             {
@@ -538,6 +540,8 @@ namespace EyeGazeApiViability
                 bool nativeInside = AdaptiveHitTesting.ContainsCircle(rawLocal,dwellCenter,levelTwoTarget.Width,1);
                 dwellAcquisition.Observe(rawLocal,nativeInside && inside,displayScale.ViewUnitsPerMillimeter,now);
             }
+            if (VirtualEligible && !dwellNeedsAway && dwellStage != 3)
+                targetCoach.Observe(TransformToVisual(levelTwoField).TransformPoint(raw),now,inside);
             if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
             if (dwellStage != 3) ObserveJitterAssistance(inside ? levelTwoTarget : null, raw, filtered, now);
             ProcessDwellInside(inside, now);
@@ -623,7 +627,8 @@ namespace EyeGazeApiViability
                         if (dwellStage == 0) RecordDwellTargetSkills(now);
                         if (dwellStage == 2) levelTwoStats.Add(4,1,1);
                     }
-                    AdvanceDwellTrial();
+                    int coachingKind = VirtualEligible ? targetCoach.Finish(dwellCenter,levelTwoTarget.Width/2,displayScale.ViewUnitsPerMillimeter,dwellTrial+1) : 0;
+                    AdvanceDwellTrial(coachingKind);
                 }
                 return;
             }
@@ -638,6 +643,8 @@ namespace EyeGazeApiViability
                 releasePower = (phase <= 3000 ? phase : 6000-phase)/30;
                 ShootShufflePuck(now); return;
             }
+            int cancelCoaching = dwellStage == 1 && held >= 150 && held < LevelTwoCancelMilliseconds && VirtualEligible
+                ? targetCoach.Finish(dwellCenter,levelTwoTarget.Width/2,displayScale.ViewUnitsPerMillimeter,dwellTrial+1) : 0;
             ResetLevelTwoHold();
             if (dwellStage == 2 && !repeatReleased && held >= RepeatReturnStableMilliseconds && held < LevelTwoRepeatMilliseconds)
             {
@@ -651,7 +658,7 @@ namespace EyeGazeApiViability
             {
                 PlayPracticeSuccess();
                 if (dwellMeasured) { levelTwoStats.Add(3,1,1); levelTwoStats.Add(5,0,1); }
-                AdvanceDwellTrial();
+                AdvanceDwellTrial(cancelCoaching);
             }
             else
             {
@@ -683,7 +690,7 @@ namespace EyeGazeApiViability
             levelTwoTarget.Visibility = levelTwoBullseye.Visibility = Visibility.Collapsed;
             dwellNextAt = DateTimeOffset.UtcNow.AddMilliseconds(500);
         }
-        private void AdvanceDwellTrial()
+        private void AdvanceDwellTrial(int coachingKind = 0)
         {
             dwellReady = false; ResetLevelTwoHold();
             dwellTrial++;
@@ -691,8 +698,12 @@ namespace EyeGazeApiViability
             if (pendingDwellCells.Count > 0)
             {
                 ScheduleDwellTarget();
-                if (dwellStage == 0 && dwellTrial % 10 == 0)
+                if (!SpeakTargetCoaching(coachingKind,dwellTrial,AppScreen.LevelTwo) && dwellStage == 0 && dwellTrial % 10 == 0 &&
+                    targetCoach.CanPraise(dwellTrial) && lessonNarrationPlayer==null && lessonNarrationSynth==null)
+                {
+                    targetCoach.MarkPraise(dwellTrial);
                     _ = NarrateLessonAsync(ChooseEncouragement("L2-targets", "Nice work! Keep going at your own pace.", "Great progress! Focus on the center.", "You're doing well. Take your time."), AppScreen.LevelTwo, null);
+                }
                 return;
             }
             if (dwellStage == 0 && dwellMeasured) dwellTargetSkills.CompleteRound();
