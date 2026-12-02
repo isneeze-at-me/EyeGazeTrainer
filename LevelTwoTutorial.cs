@@ -51,6 +51,59 @@ namespace EyeGazeApiViability
         private int DwellStageTargetCount { get { return dwellStage == 0 ? LevelTwoGridCount : dwellStage == 2 ? 15 : 10; } }
         private bool dwellReady, dwellNeedsAway, dwellRetry, mouseInside;
         private DateTimeOffset dwellStart, dwellFirst, dwellLast, dwellOutside, puckStart;
+        // Acquisition ends at the beginning of a confirmed steady gaze, not
+        // at selection. Measure raw native target entry and physical motion.
+        private readonly DwellAcquisitionMeasurement dwellAcquisition = new DwellAcquisitionMeasurement();
+        private sealed class DwellAcquisitionMeasurement
+        {
+            private const double StableMilliseconds = 150;
+            private const double StableRadiusMm = 2;
+            private const double MaximumGapMilliseconds = 300;
+            private DateTimeOffset entered, stableStart, last;
+            private Point anchor;
+            private int stableSamples;
+            private bool invalid;
+            internal double? Milliseconds { get; private set; }
+
+            internal void Reset()
+            {
+                entered = stableStart = last = default(DateTimeOffset);
+                stableSamples = 0; invalid = false; Milliseconds = null;
+            }
+
+            internal void Observe(Point raw, bool inside, double unitsPerMm, DateTimeOffset now)
+            {
+                if (invalid) return;
+                if (unitsPerMm <= 0 || double.IsNaN(unitsPerMm) || double.IsInfinity(unitsPerMm) ||
+                    double.IsNaN(raw.X) || double.IsNaN(raw.Y) || double.IsInfinity(raw.X) || double.IsInfinity(raw.Y))
+                {
+                    invalid = true; Milliseconds = null; return;
+                }
+                if (last != default(DateTimeOffset) && (now-last).TotalMilliseconds > MaximumGapMilliseconds)
+                {
+                    invalid = true; Milliseconds = null; return;
+                }
+                last = now;
+                if (!inside)
+                {
+                    // Preserve first entry within this attempt, but a later
+                    // return must establish a new stable period.
+                    stableStart = default(DateTimeOffset);
+                    stableSamples = 0; Milliseconds = null; return;
+                }
+                if (entered == default(DateTimeOffset)) entered = now;
+                if (Milliseconds.HasValue) return;
+                double dx = raw.X-anchor.X, dy = raw.Y-anchor.Y;
+                double radius = StableRadiusMm*unitsPerMm;
+                if (stableStart == default(DateTimeOffset) || dx*dx+dy*dy > radius*radius)
+                {
+                    stableStart = now; anchor = raw; stableSamples = 1;
+                }
+                else stableSamples++;
+                if (stableSamples >= 3 && (now-stableStart).TotalMilliseconds >= StableMilliseconds)
+                    Milliseconds = Math.Max(0,(stableStart-entered).TotalMilliseconds);
+            }
+        }
         private DateTimeOffset dwellRearmOutside;
         private bool dwellRepeatReleasePending;
         private const int RepeatReturnStableMilliseconds = 150;
@@ -269,6 +322,7 @@ namespace EyeGazeApiViability
             dwellStart = dwellOutside = dwellLast = dwellRearmOutside = repeatReturnInside = default(DateTimeOffset);
             dwellRepeatReleasePending = false;
             dwellTargetMeasurement.CancelHold();
+            dwellAcquisition.Reset();
             if (targetDwellWheel != null) targetDwellWheel.Hide();
         }
         private void InterruptLevelTwoTracking()
@@ -478,6 +532,12 @@ namespace EyeGazeApiViability
                 int limit = CurrentDwellLimit;
                 ObserveVirtual(ref virtualTargetHold,levelTwoTarget,kind,origin,levelTwoTarget.Width,true,filtered,now,limit,inside,raw);
             }
+            if (dwellMeasured && !dwellNeedsAway && (dwellStage == 0 || (dwellStage == 2 && repeatReleased)))
+            {
+                Point rawLocal = TransformToVisual(levelTwoField).TransformPoint(raw);
+                bool nativeInside = AdaptiveHitTesting.ContainsCircle(rawLocal,dwellCenter,levelTwoTarget.Width,1);
+                dwellAcquisition.Observe(rawLocal,nativeInside && inside,displayScale.ViewUnitsPerMillimeter,now);
+            }
             if (dwellStage == 0 && dwellMeasured) ObserveDwellTargetSkills(raw, local, inside, now);
             if (dwellStage != 3) ObserveJitterAssistance(inside ? levelTwoTarget : null, raw, filtered, now);
             ProcessDwellInside(inside, now);
@@ -557,7 +617,9 @@ namespace EyeGazeApiViability
                     if (dwellMeasured)
                     {
                         levelTwoStats.Add(0,1,1); levelTwoStats.Add(2,0,1);
-                        levelTwoStats.Add(1,(now-dwellFirst).TotalMilliseconds,1);
+                        // No observation if raw gaze never established stability.
+                        if (dwellAcquisition.Milliseconds.HasValue)
+                            levelTwoStats.Add(1,dwellAcquisition.Milliseconds.Value,1);
                         if (dwellStage == 0) RecordDwellTargetSkills(now);
                         if (dwellStage == 2) levelTwoStats.Add(4,1,1);
                     }

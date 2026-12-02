@@ -160,7 +160,7 @@ namespace EyeGazeApiViability
             new[]
             {
                 "Dwell completion rate|Completed intentional holds divided by attempts",
-                "Average dwell acquisition time|First gaze entry to activation, including retries",
+                "Average dwell acquisition time|Target entry to onset of confirmed steady gaze; excludes required dwell duration",
                 "Premature dwell reset rate|Unintentional interrupted holds divided by attempts",
                 "Dwell cancellation accuracy|Successful deliberate cancellations divided by cancellation attempts",
                 "Reactivation success rate|First-attempt success after deliberate look-away",
