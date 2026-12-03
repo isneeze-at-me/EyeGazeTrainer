@@ -36,6 +36,7 @@ namespace EyeGazeApiViability
         private double targetDiameter;
         private double bullseyeDiameter;
         private double pendingReferenceWidth;
+        private VirtualGazeRecommendations.Result lastSizeSuggestion;
         private bool displaySettingsVisible;
         private DispatcherTimer exampleBarTimer;
         private DateTimeOffset exampleBarStarted;
@@ -78,6 +79,126 @@ namespace EyeGazeApiViability
         private bool rawFirstHoldCompleted;
         private bool backOnRight;
         private readonly Random placementRandom = new Random();
+        // Shared fixed-target coaching. Persist only per-hold aggregate
+        // center error and RMS spread, never raw gaze coordinates.
+        private readonly TargetPracticeCoach targetCoach = new TargetPracticeCoach();
+        private sealed class TargetPracticeCoach
+        {
+            private const string Key = "TargetPracticeCoach.V1";
+            private const double SevereJitterMm = 20;
+            private const double SevereCenterOffset = .75;
+            private readonly List<double> offsets = new List<double>(), spreads = new List<double>();
+            private readonly Queue<KeyValuePair<DateTimeOffset,Point>> samples = new Queue<KeyValuePair<DateTimeOffset,Point>>();
+            private double centerLimit, jitterLimit;
+            private int coached, lastCoach, lastPraise, centerStreak, jitterStreak;
+            private DateTimeOffset lastSample;
+            private bool invalid;
+            internal TargetPracticeCoach()
+            {
+                try
+                {
+                    object value;
+                    if (ApplicationData.Current.LocalSettings.Values.TryGetValue(Key,out value))
+                        foreach (string row in Convert.ToString(value).Split(';'))
+                        {
+                            var parts=row.Split(',');
+                            double a,b;
+                            if(parts.Length==2 && double.TryParse(parts[0],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out a) &&
+                                double.TryParse(parts[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out b) &&
+                                a>=0 && a<=10 && b>=0 && b<=100)
+                            { offsets.Add(a); spreads.Add(b); }
+                        }
+                } catch { }
+            }
+            private static double Percentile(List<double> data,double fraction)
+            {
+                var ordered=data.OrderBy(v=>v).ToArray();
+                return ordered[(int)Math.Ceiling(ordered.Length*fraction)-1];
+            }
+            internal void Begin()
+            {
+                // Personalize within sensible bounds: habitual edge hits
+                // must never redefine the edge as an acceptable center.
+                // Use conservative defaults before the personal history exists.
+                centerLimit=offsets.Count>=10?Math.Min(.50,Math.Max(.20,Percentile(offsets,.75)*1.25)):.50;
+                // Below the severe threshold, compare against the learner's
+                // prior performance rather than enforcing a fixed 5 mm ceiling.
+                jitterLimit=spreads.Count>=10?Math.Max(1,Percentile(spreads,.75)*1.25):double.PositiveInfinity;
+                coached=0; lastCoach=lastPraise=-100; centerStreak=jitterStreak=0;
+                ResetHold();
+            }
+            internal void ResetHold()
+            { samples.Clear(); lastSample=default(DateTimeOffset); invalid=false; }
+            internal void Observe(Point raw,DateTimeOffset now,bool inside)
+            {
+                if(double.IsNaN(raw.X)||double.IsNaN(raw.Y)||double.IsInfinity(raw.X)||double.IsInfinity(raw.Y))
+                { samples.Clear(); invalid=true; lastSample=default(DateTimeOffset); return; }
+                if(lastSample!=default(DateTimeOffset)&&(now-lastSample).TotalMilliseconds>300)
+                { samples.Clear(); invalid=true; }
+                lastSample=now;
+                if(!inside) return; // retain the final inside window for cancellation drills
+                // A fresh valid window can recover after a gap; never bridge
+                // interrupted samples or permanently silence the whole target.
+                if(invalid) { samples.Clear(); invalid=false; }
+                samples.Enqueue(new KeyValuePair<DateTimeOffset,Point>(now,raw));
+                while(samples.Count>120 || (now-samples.Peek().Key).TotalMilliseconds>300) samples.Dequeue();
+            }
+            internal int Finish(Point center,double radius,double unitsPerMm,int completedCount)
+            {
+                if(invalid || radius<=0 || unitsPerMm<=0 || samples.Count<3 ||
+                    (samples.Last().Key-samples.Peek().Key).TotalMilliseconds<100)
+                { centerStreak=jitterStreak=0; return 0; }
+                double x=samples.Average(p=>p.Value.X), y=samples.Average(p=>p.Value.Y);
+                double dx=x-center.X,dy=y-center.Y;
+                double offset=Math.Sqrt(dx*dx+dy*dy)/radius;
+                double jitter=Math.Sqrt(samples.Average(p=>(p.Value.X-x)*(p.Value.X-x)+(p.Value.Y-y)*(p.Value.Y-y)))/unitsPerMm;
+                if(offset>10 || jitter>100) { centerStreak=jitterStreak=0; return 0; }
+                // A pronounced edge hit warrants immediate guidance, while
+                // smaller deviations still need two consecutive observations.
+                bool obviousEdge=offset>=SevereCenterOffset;
+                bool severeJitter=jitter>SevereJitterMm;
+                centerStreak=offset>centerLimit?centerStreak+1:0;
+                jitterStreak=jitter>jitterLimit?jitterStreak+1:0;
+                offsets.Add(offset); spreads.Add(jitter);
+                while(offsets.Count>120) { offsets.RemoveAt(0); spreads.RemoveAt(0); }
+                try
+                {
+                    var culture=System.Globalization.CultureInfo.InvariantCulture;
+                    ApplicationData.Current.LocalSettings.Values[Key]=string.Join(";",offsets.Select((v,k)=>v.ToString("0.000",culture)+","+spreads[k].ToString("0.000",culture)));
+                } catch { }
+                // Severe errors bypass only the session cap, never the
+                // spacing or narration rules. Ordinary feedback stays capped.
+                if(completedCount-lastCoach<6 || completedCount-lastPraise<3) return 0;
+                bool severe=obviousEdge||severeJitter;
+                if(coached>=2 && !severe) return 0;
+                bool centerCue=obviousEdge||(coached<2 && centerStreak>=2);
+                bool jitterCue=severeJitter||(coached<2 && jitterStreak>=2);
+                return centerCue && jitterCue ? 3 : centerCue ? 1 : jitterCue ? 2 : 0;
+            }
+            internal void MarkCoach(int count)
+            { coached++; lastCoach=count; centerStreak=jitterStreak=0; }
+            internal bool CanPraise(int count) { return count-lastCoach>=3; }
+            internal void MarkPraise(int count) { lastPraise=count; }
+        }
+        private bool SpeakTargetCoaching(int kind,int count,AppScreen screen)
+        {
+            if(kind==0 || lessonNarrationPlayer!=null || lessonNarrationSynth!=null) return false;
+            string words=kind==1?ChooseEncouragement("Target-center",
+                "Try looking directly at the small center dot.",
+                "On the next circle, aim your gaze toward the center.",
+                "Bring your focus gently to the middle of the target."):
+                kind==2?ChooseEncouragement("Target-steady",
+                "Try keeping your gaze steady while you hold.",
+                "Relax and keep your eyes comfortably on one spot.",
+                "Take your time and hold your gaze as steadily as you can."):
+                ChooseEncouragement("Target-both",
+                "Aim for the center dot and hold your gaze steady.",
+                "Try focusing on the middle and keeping your eyes still.",
+                "Take your time, look at the center, and maintain a steady gaze.");
+            targetCoach.MarkCoach(count);
+            _=NarrateLessonAsync(words,screen,null);
+            return true;
+        }
         private readonly Random encouragementRandom = new Random();
         private readonly Dictionary<string, int> lastEncouragement = new Dictionary<string, int>();
 
@@ -100,11 +221,11 @@ namespace EyeGazeApiViability
         private VirtualGazeRecommendations.Hold virtualButtonHold, virtualTargetHold;
         private bool VirtualEligible { get { return live && !mouseOnlyFallback && (Application.Current as App)?.IsolationMode == null && displayScale != null; } }
         private void ObserveVirtual(ref VirtualGazeRecommendations.Hold hold, object key, VirtualGazeRecommendations.Kind kind,
-            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside)
+            Point center, double size, bool circle, Point gaze, DateTimeOffset now, int limit, bool inside, Point? rawGaze = null)
         {
             if (!VirtualEligible) { hold=null; return; }
             virtualGaze.Observe(ref hold,key,kind,center,size,circle,displayScale.ViewUnitsPerMillimeter,
-                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside);
+                RootLayout.ActualWidth,RootLayout.ActualHeight,gaze,now,limit,inside,rawGaze);
         }
         private readonly TrainingProgress trainingProgress = new TrainingProgress();
         private readonly TrainingReport trainingReport = new TrainingReport();
@@ -159,7 +280,7 @@ namespace EyeGazeApiViability
             new[]
             {
                 "Dwell completion rate|Completed intentional holds divided by attempts",
-                "Average dwell acquisition time|First gaze entry to activation, including retries",
+                "Average dwell acquisition time|Target entry to onset of confirmed steady gaze; excludes required dwell duration",
                 "Premature dwell reset rate|Unintentional interrupted holds divided by attempts",
                 "Dwell cancellation accuracy|Successful deliberate cancellations divided by cancellation attempts",
                 "Reactivation success rate|First-attempt success after deliberate look-away",
@@ -269,6 +390,7 @@ namespace EyeGazeApiViability
         private Button[] bonusBackOnlyButtons;
         private readonly Button[] noGazeButtons = new Button[0];
         private Button[] levelZeroContinueButtons;
+        private Button[] levelZeroBackButtons;
         private Button[] displayButtons;
         private Button[] allLevelButtons;
         private DateTimeOffset gazeControlEnteredAt;
@@ -288,6 +410,7 @@ namespace EyeGazeApiViability
         private readonly ButtonSelectionSound mistakeSound = new ButtonSelectionSound("PracticeMiss.mp3");
         private readonly ButtonSelectionSound practiceStartSound = new ButtonSelectionSound("PracticeStart.mp3");
         private readonly ButtonSelectionSound completionSound = new ButtonSelectionSound("PracticeComplete.mp3");
+        private readonly ButtonSelectionSound shuffleImpactSound = new ButtonSelectionSound("ShuffleImpact.mp3");
         // Future lessons and games call once at their actual completion, not on Back or an abandoned round.
         private void PlayPracticeCompletion()
         {
@@ -335,7 +458,7 @@ namespace EyeGazeApiViability
         private void ReleaseButtonSounds()
         {
             foreach (var button in soundButtons) button.Click -= OnNativeButtonSound;
-            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose();
+            soundButtons.Clear(); selectionSound.Dispose(); successSound.Dispose(); mistakeSound.Dispose(); practiceStartSound.Dispose(); completionSound.Dispose(); shuffleImpactSound.Dispose();
         }
 
         public LevelOnePreview()
@@ -371,11 +494,16 @@ namespace EyeGazeApiViability
                 LevelTwoButton, LevelThreeButton, LevelFourButton, LevelFiveButton,
                 LevelSixButton, LevelsBackButton };
             lessonButtons = new[] { LessonBackButton };
-            levelZeroContinueButtons = new[] { LevelZeroContinueButton };
+            levelZeroContinueButtons = new[] { LevelZeroContinueButton, LevelZeroBackButton };
+            levelZeroBackButtons = new[] { LevelZeroBackButton };
             bonusButtons = new[] { BonusBackButton, BonusTrueButton, BonusFalseButton };
             bonusBackOnlyButtons = new[] { BonusBackButton };
-            displayButtons = new[] { ShorterButton, LongerButton, SettingsExitButton };
+            displayButtons = new[] { ShorterButton, LongerButton, ResetDpiButton, SettingsExitButton };
             displayScale = new DisplayScaleManager();
+            MinimumButtonSizeGraphic.SizeChanged += (sender, args) =>
+            {
+                if (lastSizeSuggestion != null) RenderMinimumButtonSizeGraphic(lastSizeSuggestion);
+            };
             ApplyDisplaySizes();
             displayInformation = DisplayInformation.GetForCurrentView();
             displayInformation.DpiChanged += OnDisplayDpiChanged;
@@ -404,6 +532,7 @@ namespace EyeGazeApiViability
             mistakeSound.Prepare();
             practiceStartSound.Prepare();
             completionSound.Prepare();
+            shuffleImpactSound.Prepare();
             RegisterButtonSounds(RootLayout);
             // Normal startup uses direct gaze events, never a device watcher.
             // The legacy watcher is retained only in explicitly selected isolation tests.
@@ -1117,6 +1246,8 @@ namespace EyeGazeApiViability
                 OnExportTherapistReport(null, null);
             else if (target == LevelZeroContinueButton)
                 OnLevelZeroContinue(null, null);
+            else if (target == LevelZeroBackButton)
+                OnLevelZeroBack(null, null);
             else if (target == directionalDetailsButton)
                 OnDirectionalDetailsClicked(null, null);
             else if (target == SkillsIntroButton || target == SkillsTargetsButton ||
@@ -1144,6 +1275,8 @@ namespace EyeGazeApiViability
                 OnReferenceShorter(null, null);
             else if (target == LongerButton)
                 OnReferenceLonger(null, null);
+            else if (target == ResetDpiButton)
+                OnResetWindowsDpi(null, null);
             else if (target == SettingsExitButton)
                 OnCancelDisplay(null, null);
         }
@@ -1166,7 +1299,7 @@ namespace EyeGazeApiViability
                 case AppScreen.Settings: return displayButtons;
                 case AppScreen.LevelZero:
                     return levelZeroStage == LevelZeroStage.Continue
-                        ? levelZeroContinueButtons : noGazeButtons;
+                        ? levelZeroContinueButtons : levelZeroBackButtons;
                 case AppScreen.Diagnostics:
                     return selectedDiagnosticsTab == DiagnosticsTab.Skills
                         ? diagnosticsSkillsButtons :
@@ -1194,7 +1327,7 @@ namespace EyeGazeApiViability
                 // For the safety-critical Exit button, accept the same
                 // adaptive hit region under raw gaze as well. This prevents
                 // smoothing from delaying access when attention shifts to Exit.
-                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton) &&
+                if ((button == ExitButton || button == levelTwoBack || button == LessonBackButton || button == BonusBackButton || button == LevelZeroBackButton) &&
                     InsideButton(button, rawPoint))
                     return button;
             }
@@ -1209,7 +1342,7 @@ namespace EyeGazeApiViability
                 button.ActualWidth <= 0 || button.ActualHeight <= 0) return false;
 
             Rect bounds;
-            if (button == levelTwoBack || button == LessonBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
+            if (button == levelTwoBack || button == LessonBackButton || button == LevelZeroBackButton || !gazeButtonBounds.TryGetValue(button, out bounds) ||
                 bounds.Width != button.ActualWidth ||
                 bounds.Height != button.ActualHeight)
             {
@@ -1226,11 +1359,18 @@ namespace EyeGazeApiViability
         }
 
         // Switch the visible training screen and reset navigation and dwell state.
+        private InstructionAnimation lessonExample, zeroExample, twoExample;
+        private void StopInstructionExamples()
+        {
+            lessonExample?.Stop(); zeroExample?.Stop(); twoExample?.Stop();
+        }
         private void ShowScreen(AppScreen screen)
         {
+            StopInstructionExamples();
             ClearInstructionSkip();
             practiceStartSound.Stop();
             completionSound.Stop();
+            shuffleImpactSound.Stop();
             RegisterButtonSounds(RootLayout);
             virtualButtonHold = virtualTargetHold = null;
             virtualGaze.Flush();
@@ -1389,7 +1529,7 @@ namespace EyeGazeApiViability
             var suggestion = virtualGaze.Calculate();
             RecommendedDwellText.Text = suggestion.DwellText;
             RecommendedSizeText.Text = suggestion.SizeText;
-            RecommendedDwellEvidenceText.Text = suggestion.Evidence + (string.IsNullOrEmpty(suggestion.Trend) ? "" : "\n"+suggestion.Trend);
+            RenderMinimumButtonSizeGraphic(suggestion);
             // Overall is the existing persistent adaptive accuracy score.
             ReportOverallText.Text = gazeProfile.Acquisitions > 0
                 ? gazeProfile.AccuracyScore.ToString("0") + "%" : "NA";
@@ -1402,6 +1542,69 @@ namespace EyeGazeApiViability
             SetTrend(ReportJitterTrend, trainingReport.JitterTrend);
             ReportSmoothingText.Text = cursorFilter.SmoothingLevel.ToString() + "%";
             SetSmoothingTrend(ReportSmoothingTrend, trainingReport.SmoothingTrend);
+        }
+
+        // Static, common millimeter scale. Never fabricate missing gaze samples.
+        private void RenderMinimumButtonSizeGraphic(VirtualGazeRecommendations.Result suggestion)
+        {
+            var points = virtualGaze.PlotOffsets;
+            MinimumButtonSizeGraphic.Children.Clear();
+            lastSizeSuggestion = suggestion;
+            double width = MinimumButtonSizeGraphic.ActualWidth;
+            double height = MinimumButtonSizeGraphic.ActualHeight;
+            double centerX = width / 2;
+            double centerY = height / 2;
+            // Use physical scale without a Viewbox or fit-to-panel transformation.
+            double scale = displayScale?.ViewUnitsPerMillimeter ?? 96.0 / 25.4;
+            MinimumButtonSizeGraphic.Clip = new Windows.UI.Xaml.Media.RectangleGeometry
+            {
+                Rect = new Rect(0, 0, width, height)
+            };
+            var cyan = new SolidColorBrush(Color.FromArgb(255,105,230,255));
+            foreach (Point p in points)
+            {
+                var dot = new Windows.UI.Xaml.Shapes.Ellipse { Width=4, Height=4, Fill=cyan, Opacity=.8, IsHitTestVisible=false };
+                Canvas.SetLeft(dot,centerX+p.X*scale-2);
+                Canvas.SetTop(dot,centerY+p.Y*scale-2);
+                MinimumButtonSizeGraphic.Children.Add(dot);
+            }
+            // Compare recent settled dispersion with the historical virtual
+            // control recommendation at the same physical scale. Never
+            // imply that a small recent cluster proves safe selection.
+            if (suggestion.PlotN >= 30 && suggestion.PlotDiameter95 > 0 &&
+                (suggestion.DisplaySize <= 0 || Math.Abs(suggestion.DisplaySize-suggestion.PlotDiameter95) >= 1))
+            {
+                double clusterDiameter = suggestion.PlotDiameter95 * scale;
+                var cluster = new Windows.UI.Xaml.Shapes.Ellipse { Width=clusterDiameter, Height=clusterDiameter,
+                    Stroke=cyan, StrokeThickness=1.5, StrokeDashArray=new DoubleCollection { 2, 2 }, IsHitTestVisible=false };
+                Canvas.SetLeft(cluster,centerX-clusterDiameter/2);
+                Canvas.SetTop(cluster,centerY-clusterDiameter/2);
+                MinimumButtonSizeGraphic.Children.Add(cluster);
+            }
+            if (suggestion.DisplaySize > 0)
+            {
+                double diameter = suggestion.DisplaySize * scale;
+                var boundary = new Windows.UI.Xaml.Shapes.Ellipse { Width=diameter, Height=diameter,
+                    Stroke=new SolidColorBrush(Colors.Gold), StrokeThickness=3, IsHitTestVisible=false };
+                if (!suggestion.HasPair)
+                    boundary.StrokeDashArray = new DoubleCollection { 4, 3 };
+                Canvas.SetLeft(boundary,centerX-diameter/2);
+                Canvas.SetTop(boundary,centerY-diameter/2);
+                MinimumButtonSizeGraphic.Children.Add(boundary);
+            }
+            var origin = new Windows.UI.Xaml.Shapes.Ellipse { Width=7, Height=7,
+                Fill=new SolidColorBrush(Colors.White), IsHitTestVisible=false };
+            Canvas.SetLeft(origin,centerX-3.5);
+            Canvas.SetTop(origin,centerY-3.5);
+            MinimumButtonSizeGraphic.Children.Add(origin);
+            // Keep the Overview concise; detailed evidence remains in the export.
+            MinimumButtonCaption.Text = suggestion.DisplaySize > 0
+                ? "Cyan: measured gaze · Gold: suggested button size" +
+                    (suggestion.HasPair ? "" : " (provisional)")
+                : "More practice needed to estimate button size.";
+            if (suggestion.DisplaySize > 0 && suggestion.DisplaySize * scale > Math.Min(width,height))
+                MinimumButtonCaption.Text += " · Actual-size circle clipped.";
+
         }
 
         // Both maps use the same screen coordinates and 7x5 region geometry.
@@ -2108,15 +2311,19 @@ namespace EyeGazeApiViability
             // Explain the purpose before giving task-specific directions.
             // Both pages advance only after narration (or its reading-time fallback).
             const string overview = "Welcome to Level 1. The goal is to build accurate, steady eye-gaze control. You will learn to find targets across the screen, focus on their centers, and hold your gaze to make a selection. These skills will help you use eye-gaze buttons for everyday communication and computer control.";
-            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the timer fills. Missed targets return at the end. Take your time.";
+            const string practice = "This practice helps you improve target accuracy and learn how to keep your eyes steady while making a selection. Look directly at the center of each of the 35 targets and hold your gaze until the target is selected. Take your time.";
             LessonIntroHeading.Text = "LEVEL 1 — TARGET CONTROL";
             LessonIntroWords.Text = overview;
+            if (lessonExample == null) lessonExample = new InstructionAnimation(LessonInstructionExample);
+            lessonExample.Start(InstructionAnimation.Mode.Target);
             NarrateSkippableInstruction(overview, AppScreen.Lesson, LessonBackButton, () =>
             {
                 LessonIntroHeading.Text = "TARGET PRACTICE";
                 LessonIntroWords.Text = practice;
+                lessonExample.Start(InstructionAnimation.Mode.Target);
                 NarrateSkippableInstruction(practice, AppScreen.Lesson, LessonBackButton, () =>
                 {
+                    lessonExample.Stop();
                     lessonIntroActive = false;
                     LessonIntroOverlay.Visibility = Visibility.Collapsed;
                     LessonBackButton.Visibility = Visibility.Visible;
@@ -2218,6 +2425,7 @@ namespace EyeGazeApiViability
             LevelsMenuButton.MinHeight = Math.Max(76, buttonHeight);
             TdControlMenuButton.MinHeight = Math.Max(76, buttonHeight);
             DiagnosticsMenuButton.MinHeight = Math.Max(76, buttonHeight);
+            if (lastSizeSuggestion != null) RenderMinimumButtonSizeGraphic(lastSizeSuggestion);
         }
 
         // Initialize the editable display-reference width.
@@ -2230,12 +2438,9 @@ namespace EyeGazeApiViability
         // Refresh the displayed calibration reference and its unit conversions.
         private void UpdateReferencePreview()
         {
-            double available = RootLayout.ActualWidth - 48;
-            double limit = Math.Max(80, available);
-            pendingReferenceWidth = Math.Max(30,
-                Math.Min(limit, pendingReferenceWidth));
             CalibrationReferenceBar.Width = pendingReferenceWidth;
-            CalibrationStatusText.Text = "";
+            CalibrationStatusText.Text = displayScale.HasSavedAdjustment
+                ? "Manual Calibration" : "Windows DPI";
         }
 
         // Open the display-reference settings panel.
@@ -2265,12 +2470,13 @@ namespace EyeGazeApiViability
             double previous = pendingReferenceWidth;
             try
             {
-                pendingReferenceWidth += delta;
-                UpdateReferencePreview();
+                double limit = Math.Max(previous, Math.Max(80, RootLayout.ActualWidth - 48));
+                pendingReferenceWidth = Math.Max(30, Math.Min(limit, previous + delta));
+                if (pendingReferenceWidth == previous) return;
                 displayScale.SaveReferenceWidth(pendingReferenceWidth);
+                UpdateReferencePreview();
                 ApplyDisplaySizes();
                 RepositionTarget();
-                CalibrationStatusText.Text = "";
             }
             catch (Exception ex)
             {
@@ -2278,6 +2484,23 @@ namespace EyeGazeApiViability
                 UpdateReferencePreview();
                 CalibrationStatusText.Text = "Unable to save display size. Please try again.";
                 Trace("Display size save failed: " + ex.GetType().Name);
+            }
+        }
+
+        private void OnResetWindowsDpi(object sender, RoutedEventArgs e)
+        {
+            if (!displaySettingsVisible || stopping || exitRequested) return;
+            try
+            {
+                displayScale.ResetToWindowsDpi();
+                ResetReferencePreview();
+                ApplyDisplaySizes();
+                RepositionTarget();
+            }
+            catch (Exception ex)
+            {
+                CalibrationStatusText.Text = "Unable to reset display size. Please try again.";
+                Trace("Display DPI reset failed: " + ex.GetType().Name);
             }
         }
 
@@ -2433,10 +2656,12 @@ namespace EyeGazeApiViability
             Point center = TargetCenter();
             bool inRing = AdaptiveHitTesting.ContainsCircle(
                 p, center, TargetDiameter, gazeProfile.HitBoxScale);
+            if (VirtualEligible) targetCoach.Observe(rawPoint,now,inRing);
             var virtualCenter = TrainingCanvas.TransformToVisual(this).TransformPoint(center);
             var virtualPoint = TrainingCanvas.TransformToVisual(this).TransformPoint(p);
             if (inRing) ObserveVirtual(ref virtualTargetHold,targetMeasurement,VirtualGazeRecommendations.Kind.Target,
-                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true);
+                virtualCenter,TargetDiameter,true,virtualPoint,now,LevelOneTargetHoldMilliseconds,true,
+                TrainingCanvas.TransformToVisual(this).TransformPoint(rawPoint));
             else virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             ObserveJitterAssistance(inRing ? targetMeasurement : null, rawPoint, p, now);
             if (live && !mouseOnlyFallback)
@@ -2479,6 +2704,7 @@ namespace EyeGazeApiViability
             if (!mouseOnlyFallback) UpdateTargetDwellVisual(inRing);
             if (!acquired) return;
             PlayPracticeSuccess();
+            int coachingKind = VirtualEligible ? targetCoach.Finish(center,TargetDiameter/2,displayScale.ViewUnitsPerMillimeter,targetIndex+1) : 0;
             virtualGaze.Finish(ref virtualTargetHold,now,VirtualEligible);
             TargetRing.StrokeThickness = 8;
             UpdateTargetDwellVisual(false);
@@ -2533,7 +2759,7 @@ namespace EyeGazeApiViability
                 return;
             }
             ScheduleNextTarget();
-            SpeakTargetMilestone(targetIndex);
+            if (!SpeakTargetCoaching(coachingKind,targetIndex,AppScreen.Lesson)) SpeakTargetMilestone(targetIndex);
         }
 
         // Short, audio-only encouragement at each ten-target milestone.
@@ -2541,6 +2767,7 @@ namespace EyeGazeApiViability
         // target interval, change scoring, or display instructional text.
         private void SpeakTargetMilestone(int selectedCount)
         {
+            if (!targetCoach.CanPraise(selectedCount) || lessonNarrationPlayer!=null || lessonNarrationSynth!=null) return;
             string encouragement;
             switch (selectedCount)
             {
@@ -2568,6 +2795,7 @@ namespace EyeGazeApiViability
                 default:
                     return;
             }
+            targetCoach.MarkPraise(selectedCount);
             _ = NarrateLessonAsync(encouragement, AppScreen.Lesson, null);
         }
 
@@ -2927,6 +3155,7 @@ namespace EyeGazeApiViability
             remainingTargetCells.AddRange(Enumerable.Range(0, TargetsPerLevel));
             Array.Clear(plannedDirections, 0, plannedDirections.Length);
             levelOneDiagnostics.BeginRound();
+            targetCoach.Begin();
             SetLessonBackPosition(false);
             HideSessionProgress();
             targetMeasurement.CancelHold();
@@ -3033,6 +3262,7 @@ namespace EyeGazeApiViability
         // the introduction, blank interval, or previous target's dwell.
         private void PresentNextTarget()
         {
+            targetCoach.ResetHold();
             virtualTargetHold = null;
             if (stopping || exitRequested || completed || lessonIntroActive ||
                 currentScreen != AppScreen.Lesson || (remainingTargetCells.Count == 0 && failedLevelOneTargets.Count == 0) ||
@@ -3159,22 +3389,12 @@ namespace EyeGazeApiViability
         // Refresh the target's shared radial dwell indicator.
         private void UpdateTargetDwellVisual(bool inside)
         {
-            if (!inside || currentScreen != AppScreen.Lesson ||
-                TargetRing.Visibility != Visibility.Visible)
-            {
-                HideTargetDwellVisual();
-                return;
-            }
-
-            Point center = TargetCenter();
-            Point origin = TrainingCanvas.TransformToVisual(CursorOverlay)
-                                         .TransformPoint(new Point(0, 0));
-            targetDwellWheel.PresentAt(
-                new Point(center.X + origin.X, center.Y + origin.Y),
-                targetMeasurement.HoldProgress);
+            // Level 1 trains direct target acquisition without visible dwell
+            // feedback. Keep the measurement/hold logic and shared wheel
+            // elsewhere unchanged.
+            HideTargetDwellVisual();
         }
 
-        // Clear the visible target dwell progress.
         private void HideTargetDwellVisual()
         {
             targetDwellWheel.Hide();
@@ -3209,6 +3429,7 @@ namespace EyeGazeApiViability
         {
             if (exitRequested || stopping) return;
             exitRequested = true;
+            StopInstructionExamples();
             ClearInstructionSkip();
             virtualButtonHold = virtualTargetHold = null; virtualGaze.Flush();
             StopLevelTwo();

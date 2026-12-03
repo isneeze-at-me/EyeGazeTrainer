@@ -30,3 +30,8 @@ Decisions here describe current choices and known tradeoffs. Record major new ch
 - **Decision:** Use `main` for validated baseline and `Test` for active development; prefer PRs to promote code.
 - **Why:** Transparent handoff, review and regression control.
 - **Consequences:** Documentation and test evidence should accompany changes.
+
+
+## 2026-12-02 — Physical display scale
+
+Implemented: default to Windows raw horizontal DPI divided by raw pixels per view pixel; use nominal 96 view DPI if unavailable. Existing saved manual adjustments remain active. Settings reset removes the saved override for the current display, restores the 85 mm reference bar, and is registered for gaze selection. The diagnostic circle and gaze offsets use the same physical conversion without fit-to-panel scaling; oversized circles are clipped and labelled. Physical accuracy depends on reported DPI and the provisional camera reference. Hardware verification pending: fresh launch, manual adjustment, restart, reset, restart, and ruler check of a known diameter.

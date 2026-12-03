@@ -64,12 +64,14 @@
       <DependentUpon>LevelOnePreview.xaml</DependentUpon>
     </Compile>
     <Compile Include="SharedButtonDwellWheel.cs" />
+    <Compile Include="InstructionAnimation.cs" />
     <Compile Include="ButtonSelectionSound.cs" />
     <Content Include="Assets\ButtonSelect.mp3" />
     <Content Include="Assets\PracticeSuccess.mp3" />
     <Content Include="Assets\PracticeMiss.mp3" />
     <Content Include="Assets\PracticeStart.mp3" />
     <Content Include="Assets\PracticeComplete.mp3" />
+    <Content Include="Assets\ShuffleImpact.mp3" />
     <Compile Include="MasterCursorSmoothingFilter.cs" />
     <Compile Include="AdaptiveGazeProfile.cs" />
     <Compile Include="AdaptiveHitTesting.cs" />

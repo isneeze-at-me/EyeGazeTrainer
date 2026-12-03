@@ -36,6 +36,16 @@ namespace EyeGazeApiViability
         private readonly ArcSegment firstArc;
         private readonly ArcSegment secondArc;
         private double previousProgress = -1;
+        private double visualScale = 1;
+        // Scale about the existing center so marker and arc remain aligned.
+        public void SetVisualScale(double scale)
+        {
+            scale = Math.Max(.5,Math.Min(5,scale));
+            if (Math.Abs(scale-visualScale)<.001) return;
+            visualScale=scale;
+            wheel.RenderTransformOrigin = new Point(.5,.5);
+            wheel.RenderTransform = new ScaleTransform { ScaleX=scale,ScaleY=scale };
+        }
         private Point previousCenter = new Point(double.NaN, double.NaN);
 
         // Construct and attach a reusable, non-interactive wheel to the overlay canvas.

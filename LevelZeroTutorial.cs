@@ -177,6 +177,9 @@ namespace EyeGazeApiViability
             LevelZeroPursuitCenter.Visibility = Visibility.Collapsed;
             LevelZeroContinueButton.Visibility = Visibility.Collapsed;
             ShowScreen(AppScreen.LevelZero);
+            LevelZeroBackButton.HorizontalAlignment = HorizontalAlignment.Left;
+            LevelZeroBackButton.Margin = new Thickness(20,16,0,0);
+            LevelZeroBackButton.Visibility = Visibility.Visible;
             UpdateLevelZeroMovementGuide();
             // Coaching continues even when the learner is not moving gaze.
             levelZeroCoachTimer = new DispatcherTimer
@@ -194,6 +197,7 @@ namespace EyeGazeApiViability
         // Stop introduction playback, rendering, timers and interaction state.
         private void StopLevelZero()
         {
+            LevelZeroBackButton.Visibility = Visibility.Collapsed;
             StopLevelZeroCompletionTimer();
             LevelZeroCompletionPanel.Visibility = Visibility.Collapsed;
             HideLevelZeroInstructionText();
@@ -281,6 +285,13 @@ namespace EyeGazeApiViability
             HideSessionProgress();
             LevelZeroInstructionText.Text = words;
             LevelZeroInstructionPanel.Visibility = Visibility.Visible;
+            LevelZeroBackButton.Content = "SKIP";
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(LevelZeroBackButton, "Skip instructions");
+            if (zeroExample == null) zeroExample = new InstructionAnimation(LevelZeroInstructionExample);
+            var mode = levelZeroStage == LevelZeroStage.Pursue ? InstructionAnimation.Mode.Pursuit :
+                levelZeroStage == LevelZeroStage.Continue ? InstructionAnimation.Mode.Home :
+                (InstructionAnimation.Mode)(int)movementStep;
+            zeroExample.Start(mode);
             // The guidance is a replacement for the movement drawing,
             // never an overlay drawn over the guide while instructions play.
             LevelZeroMovementGuide.Visibility = Visibility.Collapsed;
@@ -289,8 +300,11 @@ namespace EyeGazeApiViability
         // Remove instruction text when the activity begins.
         private void HideLevelZeroInstructionText()
         {
+            zeroExample?.Stop();
             LevelZeroInstructionPanel.Visibility = Visibility.Collapsed;
             LevelZeroInstructionText.Text = "";
+            LevelZeroBackButton.Content = "BACK";
+            Windows.UI.Xaml.Automation.AutomationProperties.SetName(LevelZeroBackButton, "Back to Level Menu");
         }
 
         // Important stage directions take precedence over ordinary praise.
@@ -446,6 +460,9 @@ namespace EyeGazeApiViability
             }
             catch (Exception ex)
             {
+                // A deliberately skipped utterance is not a voice failure.
+                // A stale task must never modify a newer instruction.
+                if (version != levelZeroNarrationVersion) return;
                 levelZeroSpeechUnavailable = true;
                 levelZeroFeedbackQueue.Clear();
                 levelZeroPendingInstruction = null;
@@ -1192,6 +1209,16 @@ namespace EyeGazeApiViability
                 Math.Min(w - LevelZeroPursuitRadius, x));
             y = Math.Max(LevelZeroPursuitRadius,
                 Math.Min(h - LevelZeroPursuitRadius, y));
+            // Avoid the fixed Back hitbox during pursuit, with enough room
+            // for the entire target and a margin. Do not move Back under gaze.
+            if (LevelZeroBackButton.Visibility == Visibility.Visible &&
+                LevelZeroBackButton.HorizontalAlignment == HorizontalAlignment.Left)
+            {
+                double backRight = 20+Math.Max(155,LevelZeroBackButton.ActualWidth)+12;
+                double backBottom = 16+Math.Max(86,LevelZeroBackButton.ActualHeight)+12;
+                if (x-LevelZeroPursuitRadius < backRight && y-LevelZeroPursuitRadius < backBottom)
+                    y = Math.Min(h-LevelZeroPursuitRadius,backBottom+LevelZeroPursuitRadius);
+            }
             // Avoid four XAML layout-property writes for subpixel motion.
             // Keep gaze collision/diagnostic math independent of this visual.
             if (Math.Abs(x - levelZeroLastRenderedTarget.X) < 0.35 &&
@@ -1472,6 +1499,11 @@ namespace EyeGazeApiViability
                 }
             LevelZeroContinueButton.Margin =
                 new Thickness(bestX, bestY, 0, 0);
+            // Put Back on the opposite side from Home to prevent overlapping hitboxes.
+            bool homeOnLeft = bestX+buttonW/2 < w/2;
+            LevelZeroBackButton.HorizontalAlignment = homeOnLeft ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            LevelZeroBackButton.Margin = homeOnLeft ? new Thickness(0,16,20,0) : new Thickness(20,16,0,0);
+            gazeButtonBounds.Remove(LevelZeroBackButton);
             levelZeroButtonExplanationPending = false;
             levelZeroStageStarted = DateTimeOffset.UtcNow;
             levelZeroStageWaitingForInstructions = false;
@@ -1485,6 +1517,82 @@ namespace EyeGazeApiViability
             lastActivatedGazePosition = gaze;
             LevelZeroContinueButton.Visibility = Visibility.Visible;
             PlayPracticeStart();
+        }
+
+        // Skip only narration, never the exercise or its completion requirements.
+        private void OnLevelZeroBack(object sender, RoutedEventArgs e)
+        {
+            if (currentScreen != AppScreen.LevelZero || stopping || exitRequested) return;
+            if (LevelZeroInstructionPanel.Visibility == Visibility.Visible &&
+                (movementWaitingForInstructions || levelZeroStageWaitingForInstructions))
+            {
+                SkipLevelZeroInstruction();
+                return;
+            }
+            OnBackToLevels(LevelZeroBackButton, e);
+        }
+
+        private void SkipLevelZeroInstruction()
+        {
+            bool movement = movementWaitingForInstructions && levelZeroStage == LevelZeroStage.Explore;
+            bool stage = levelZeroStageWaitingForInstructions;
+            if (!movement && !stage) return;
+
+            // Invalidate synthesis and playback callbacks before cancelling.
+            // Detach/dispose the old player so late native events cannot
+            // complete a subsequent utterance.
+            levelZeroNarrationVersion++;
+            var completion = levelZeroPlaybackCompletion;
+            levelZeroPlaybackCompletion = null;
+            if (levelZeroAudioPlayer != null)
+            {
+                levelZeroAudioPlayer.MediaFailed -= OnLevelZeroMediaPlayerFailed;
+                levelZeroAudioPlayer.MediaEnded -= OnLevelZeroMediaEnded;
+                levelZeroAudioPlayer.Pause();
+                levelZeroAudioPlayer.Source = null;
+                levelZeroAudioPlayer.Dispose();
+                levelZeroAudioPlayer = null;
+            }
+            completion?.TrySetResult(false);
+            if (levelZeroActiveSpeechStream != null)
+            {
+                levelZeroActiveSpeechStream.Dispose();
+                levelZeroActiveSpeechStream = null;
+            }
+            levelZeroSpeechBusy = false;
+            levelZeroPendingInstruction = null;
+            levelZeroFeedbackQueue.Clear();
+
+            HideLevelZeroInstructionText();
+            gazeControlTarget = null;
+            gazeControlTriggered = false;
+            virtualButtonHold = null;
+            buttonDwellWheel.Hide();
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
+
+            if (movement)
+            {
+                ResetMovementStep();
+                movementWaitingForInstructions = false;
+                movementInstructionSpeech = null;
+                PlayPracticeStart();
+                UpdateLevelZeroMovementGuide();
+            }
+            else
+            {
+                levelZeroStageStarted = DateTimeOffset.UtcNow;
+                levelZeroStageWaitingForInstructions = false;
+                levelZeroStageInstructionSpeech = null;
+                if (levelZeroStage == LevelZeroStage.Pursue)
+                    BeginLevelZeroPursuitMotion();
+                else if (levelZeroStage == LevelZeroStage.Continue && levelZeroButtonExplanationPending)
+                    RevealLevelZeroContinueButton();
+            }
+            // Home reveal has its own rearm logic; keep the Skip-to-Back
+            // transition protected even when Home appears far from gaze.
+            requireLookAwayAfterNavigation = live;
+            lastActivatedGazePosition = mostRecentRawGazePosition;
         }
 
         // Restart the introduction through the replay action.
@@ -1524,6 +1632,7 @@ namespace EyeGazeApiViability
             // There is no additional button or caregiver action.
             // Persist immediately, before narration or any exit can intervene.
             MarkLevelZeroCompleted();
+            LevelZeroBackButton.Visibility = Visibility.Collapsed;
             LevelZeroContinueButton.Visibility = Visibility.Collapsed;
             buttonDwellWheel.Hide();
             gazeControlTarget = null;
